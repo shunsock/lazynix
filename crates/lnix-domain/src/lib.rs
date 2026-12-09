@@ -2,13 +2,14 @@
 //!
 //! It defines:
 //!
-//! - Value objects ([`PackageName`], [`TaskName`], ...) that validate
-//!   their invariants at construction time, so that illegal values are
-//!   unrepresentable everywhere downstream.
+//! - Value objects ([`PackageName`], [`TaskName`], [`DockerTargetArch`], ...)
+//!   that validate their invariants at construction time, so that illegal
+//!   values are unrepresentable everywhere downstream.
 //! - The configuration AST ([`DevShellDefinition`] and friends) that mirrors the
 //!   structure of `lazynix.yaml`.
-//! - Pure domain services ([`service`]): flake rendering, lint
-//!   classification and reporting, task-command interpolation.
+//! - Pure domain services ([`service`]): flake rendering, Docker runtime
+//!   plan construction & error classification, lint classification and
+//!   reporting, task-command interpolation.
 //! - Ports ([`interface`]): the traits infrastructure adapters
 //!   implement, together with the focused error types they return.
 //!
@@ -22,15 +23,32 @@ pub mod interface;
 pub mod service;
 
 pub use definition::{
-    DevShell, DevShellDefinition, Env, EnvVar, Package, PackageEntry, PinnedPackageEntry, Settings,
-    TaskDef, validate_config,
+    DevShell, DevShellDefinition, DevShellRuntime, DevShellRuntimeOverride, DockerContainerConfig,
+    Env, EnvVar, Package, PackageEntry, PinnedPackageEntry, Settings, TaskDef,
+    diagnose_docker_unmounted_host_paths, resolve_effective_dev_shell_runtime, validate_config,
 };
-pub use error::{ConfigError, Diagnostic, FlakeError, NixError, ParseError, ValidationError};
+pub use error::{
+    ConfigError, Diagnostic, DockerExecutionError, DockerImageBuildFailureDetail, FlakeError,
+    NixError, ParseError, ValidationError,
+};
+pub use interface::gateway::DockerContainerRunner;
 pub use interface::persistence::{FlakeReader, FlakeWriter};
+pub use service::docker_runtime::{
+    BuiltNixDockerArchive, DOCKER_DEVSHELL_DEFAULT_TAG, DOCKER_DEVSHELL_IMAGE_NAME,
+    DOCKER_FLAKE_PACKAGE_INSTALLABLE, DockerContainerCommandMode, DockerRunInvocationPlan,
+    build_docker_run_arguments, classify_docker_daemon_failure,
+    classify_docker_image_build_failure, classify_docker_info_failure,
+    format_docker_bind_mount_spec, parse_loaded_docker_image_identifier,
+    parse_nix_docker_build_output, resolve_loaded_docker_image_reference,
+};
 pub use service::flake::render_flake;
 pub use service::lint::{
     PackageValidationError, ValidationResult, classify_nix_eval_error, format_validation_result,
     format_validation_result_verbose,
 };
 pub use service::task::interpolate_command;
-pub use values::{CommitSha, EnvVarName, PackageName, PackageVersion, RegistryUrl, TaskName};
+pub use values::{
+    CommitSha, DEFAULT_DOCKER_NETWORK_MODE, DEFAULT_DOCKER_WORKDIR_PATH, DockerImageReference,
+    DockerNetworkMode, DockerPortMapping, DockerTargetArch, DockerTargetOs, DockerWorkdirPath,
+    EnvVarName, PackageName, PackageVersion, RegistryUrl, TaskName,
+};

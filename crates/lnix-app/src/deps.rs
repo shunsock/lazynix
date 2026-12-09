@@ -7,7 +7,9 @@
 //! plain struct literal.
 
 use crate::reporter::ReporterPort;
-use lnix_domain::interface::gateway::{NixEvaluator, NixRunner, VersionResolver};
+use lnix_domain::interface::gateway::{
+    DockerContainerRunner, NixEvaluator, NixRunner, VersionResolver,
+};
 use lnix_domain::interface::persistence::{
     ConfigRepository, EnvFilePresenceChecker, FlakeReader, FlakeWriter, ProjectScaffolder,
 };
@@ -29,6 +31,8 @@ pub struct Deps<'a> {
     pub scaffolder: &'a dyn ProjectScaffolder,
     /// Runs interactive `nix` commands (develop/test/task/update).
     pub nix: &'a dyn NixRunner,
+    /// Builds/loads `.#docker` and runs commands in isolated Docker containers.
+    pub docker_container_runner: &'a dyn DockerContainerRunner,
     /// Evaluates package availability via `nix eval` (capturing).
     pub nix_eval: &'a dyn NixEvaluator,
     /// Resolves/searches package versions via nix-versions (capturing).

@@ -1,0 +1,288 @@
+//! Renders the Nix-native `packages.docker` OCI image section and its
+//! supporting `let` bindings.
+//!
+//! All generated Nix bindings carry the `lazynixDocker*` prefix so they
+//! remain globally unambiguous inside `flake.nix` and never collide with
+//! `FlakeReader`'s `pinnedPkgs-*` cache-recovery prefix.
+
+use crate::service::docker_runtime::{DOCKER_DEVSHELL_DEFAULT_TAG, DOCKER_DEVSHELL_IMAGE_NAME};
+use crate::{DevShellDefinition, PackageEntry, PackageName, PackageVersion, PinnedPackageEntry};
+
+use super::pinned::{binding_name, input_name, replace_dots_with_hyphens};
+use super::shell_hook::SHARED_SHELL_HOOK_SCRIPT_BINDING;
+
+/// Prefix of the `let` binding for a Docker-targeted pinned package
+/// (`lazynixDockerPinnedPkgs-<name>-<dashed-version>`).
+///
+/// CONSTRAINT: Must NOT start with [`super::pinned::PINNED_BINDING_PREFIX`]
+/// (`"pinnedPkgs-"`), otherwise `FsFlakeReader` would match Docker lines
+/// when recovering cached pinned resolutions from `flake.nix`.
+pub const DOCKER_PINNED_BINDING_PREFIX: &str = "lazynixDockerPinnedPkgs-";
+
+const DOCKER_TARGET_SYSTEM_BINDING: &str = "lazynixDockerTargetSystem";
+const DOCKER_STABLE_PACKAGES_BINDING: &str = "lazynixDockerStablePackages";
+const DOCKER_UNSTABLE_PACKAGES_BINDING: &str = "lazynixDockerUnstablePackages";
+const DOCKER_INIT_SCRIPT_BINDING: &str = "lazynixDockerInitScript";
+const DOCKER_ENTRYPOINT_BINDING: &str = "lazynixDockerEntrypoint";
+
+/// Encodes `(name, version)` into the Docker `let`-binding name
+/// `lazynixDockerPinnedPkgs-<name>-<dashed-version>`.
+pub fn docker_pinned_binding_name(name: &PackageName, version: &PackageVersion) -> String {
+    let dashed_version = replace_dots_with_hyphens(version.as_str());
+    format!("{DOCKER_PINNED_BINDING_PREFIX}{name}-{dashed_version}")
+}
+
+fn render_docker_target_system_expr(config: &DevShellDefinition) -> String {
+    let docker_config = config.dev_shell.effective_docker_config();
+    match docker_config.explicit_nix_target_system() {
+        Some(explicit_system) => format!("\"{explicit_system}\""),
+        None => "builtins.replaceStrings [ \"darwin\" ] [ \"linux\" ] system".to_string(),
+    }
+}
+
+fn render_conditional_nixpkgs_import(
+    docker_binding: &str,
+    native_binding: &str,
+    flake_input: &str,
+    allow_unfree: bool,
+) -> String {
+    format!(
+        "        {docker_binding} =\n          if {DOCKER_TARGET_SYSTEM_BINDING} == system then {native_binding}\n          else import {flake_input} {{\n            system = {DOCKER_TARGET_SYSTEM_BINDING};\n            config.allowUnfree = {allow_unfree};\n          }};"
+    )
+}
+
+/// Renders the `let` bindings for the Docker target package sets and
+/// entrypoint derivations.
+///
+/// Positional arguments `"$@"` are saved and cleared around `source` in
+/// `lazynix-docker-entrypoint` so sourced `.env` files and `shellHook`
+/// commands observe `$# == 0` (matching `nix develop -c`) and cannot
+/// corrupt `"$@"` via `set --` or `shift`.
+pub(super) fn render_docker_let_bindings(
+    config: &DevShellDefinition,
+    resolved_pinned: &[&PinnedPackageEntry],
+) -> String {
+    let allow_unfree = config.dev_shell.allow_unfree;
+    let target_system_expr = render_docker_target_system_expr(config);
+
+    let mut sections = vec![
+        format!("        {DOCKER_TARGET_SYSTEM_BINDING} = {target_system_expr};"),
+        render_conditional_nixpkgs_import(
+            DOCKER_STABLE_PACKAGES_BINDING,
+            "stablePackages",
+            "nixpkgs",
+            allow_unfree,
+        ),
+        render_conditional_nixpkgs_import(
+            DOCKER_UNSTABLE_PACKAGES_BINDING,
+            "unstablePackages",
+            "nixpkgs-unstable",
+            allow_unfree,
+        ),
+    ];
+
+    for entry in resolved_pinned {
+        let docker_pinned = docker_pinned_binding_name(&entry.name, &entry.version);
+        let native_pinned = binding_name(&entry.name, &entry.version);
+        let flake_input = input_name(&entry.name, &entry.version);
+        sections.push(render_conditional_nixpkgs_import(
+            &docker_pinned,
+            &native_pinned,
+            &flake_input,
+            allow_unfree,
+        ));
+    }
+
+    sections.push(format!(
+        "        {DOCKER_INIT_SCRIPT_BINDING} = {DOCKER_STABLE_PACKAGES_BINDING}.writeText \"lazynix-docker-init.sh\" {SHARED_SHELL_HOOK_SCRIPT_BINDING};"
+    ));
+    sections.push(format!(
+        r#"        {DOCKER_ENTRYPOINT_BINDING} = {DOCKER_STABLE_PACKAGES_BINDING}.writeShellScriptBin "lazynix-docker-entrypoint" ''
+          if [ "$#" -eq 0 ]; then
+            exec ${{{DOCKER_STABLE_PACKAGES_BINDING}.bashInteractive}}/bin/bash --rcfile ${{{DOCKER_INIT_SCRIPT_BINDING}}} -i
+          else
+            lazynix_docker_saved_args=("$@")
+            set --
+            source ${{{DOCKER_INIT_SCRIPT_BINDING}}}
+            set -- "''${{lazynix_docker_saved_args[@]}}"
+            unset lazynix_docker_saved_args
+            exec "$@"
+          fi
+        '';"#
+    ));
+
+    sections.join("\n")
+}
+
+fn render_docker_channel_contents(import_binding: &str, entries: &[PackageEntry]) -> String {
+    entries
+        .iter()
+        .map(|entry| format!("            {import_binding}.{}", entry.name))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn render_docker_pinned_contents(resolved_pinned: &[&PinnedPackageEntry]) -> String {
+    resolved_pinned
+        .iter()
+        .map(|entry| {
+            let binding = docker_pinned_binding_name(&entry.name, &entry.version);
+            let attr = entry
+                .resolved_attr
+                .as_ref()
+                .expect("filtered by collect_resolved");
+            format!("            {binding}.{attr}")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn labeled_docker_group(label: &str, body: &str) -> Option<String> {
+    if body.is_empty() {
+        return None;
+    }
+    Some(format!("            # {label} packages\n{body}"))
+}
+
+/// Renders `contents` for `dockerTools.buildLayeredImage`.
+///
+/// User-declared packages are emitted *before* fallback base runtime
+/// packages because `buildLayeredImage` merges paths via `symlinkJoin`
+/// (first entry wins on `/bin/*` collisions), ensuring user-pinned or
+/// unstable overrides of `bash`, `coreutils`, or `gnugrep` take effect.
+fn render_docker_contents(
+    config: &DevShellDefinition,
+    resolved_pinned: &[&PinnedPackageEntry],
+) -> String {
+    let base_runtime_packages = format!(
+        r#"            # Base runtime packages for isolated Docker DevShell
+            {DOCKER_STABLE_PACKAGES_BINDING}.bashInteractive
+            {DOCKER_STABLE_PACKAGES_BINDING}.coreutils
+            {DOCKER_STABLE_PACKAGES_BINDING}.gnugrep
+            {DOCKER_STABLE_PACKAGES_BINDING}.dockerTools.binSh
+            {DOCKER_STABLE_PACKAGES_BINDING}.dockerTools.usrBinEnv
+            {DOCKER_STABLE_PACKAGES_BINDING}.dockerTools.caCertificates
+            {DOCKER_STABLE_PACKAGES_BINDING}.dockerTools.fakeNss
+            {DOCKER_ENTRYPOINT_BINDING}"#
+    );
+
+    let package = &config.dev_shell.package;
+    let user_groups = [
+        labeled_docker_group("Pinned", &render_docker_pinned_contents(resolved_pinned)),
+        labeled_docker_group(
+            "Unstable",
+            &render_docker_channel_contents(DOCKER_UNSTABLE_PACKAGES_BINDING, &package.unstable),
+        ),
+        labeled_docker_group(
+            "Stable",
+            &render_docker_channel_contents(DOCKER_STABLE_PACKAGES_BINDING, &package.stable),
+        ),
+    ];
+
+    let mut all_sections: Vec<String> = user_groups.into_iter().flatten().collect();
+    all_sections.push(base_runtime_packages);
+    all_sections.join("\n")
+}
+
+/// Renders the `packages.docker` attribute inside `eachDefaultSystem`.
+pub(super) fn render_docker_package_output(
+    config: &DevShellDefinition,
+    resolved_pinned: &[&PinnedPackageEntry],
+) -> String {
+    let docker_config = config.dev_shell.effective_docker_config();
+    let contents = render_docker_contents(config, resolved_pinned);
+    let workdir = docker_config.workdir.as_str();
+
+    format!(
+        r#"        packages.docker = {DOCKER_STABLE_PACKAGES_BINDING}.dockerTools.buildLayeredImage {{
+          name = "{DOCKER_DEVSHELL_IMAGE_NAME}";
+          tag = "{DOCKER_DEVSHELL_DEFAULT_TAG}";
+          contents = [
+{contents}
+          ];
+          extraCommands = ''
+            mkdir -p -m 1777 tmp
+            mkdir -p -m 0700 root
+          '';
+          config = {{
+            Entrypoint = [ "${{{DOCKER_ENTRYPOINT_BINDING}}}/bin/lazynix-docker-entrypoint" ];
+            WorkingDir = "{workdir}";
+            Env = [
+              "HOME=/root"
+              "LANG=C.UTF-8"
+              "NIX_SSL_CERT_FILE=${{{DOCKER_STABLE_PACKAGES_BINDING}.cacert}}/etc/ssl/certs/ca-bundle.crt"
+              "PATH=/bin:/sbin:/usr/bin:/usr/sbin"
+              "SSL_CERT_FILE=${{{DOCKER_STABLE_PACKAGES_BINDING}.cacert}}/etc/ssl/certs/ca-bundle.crt"
+              "TERM=xterm-256color"
+            ];
+          }};
+        }};"#
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn docker_pinned_prefix_never_collides_with_native_flake_reader_prefix() {
+        assert!(
+            !DOCKER_PINNED_BINDING_PREFIX.starts_with(super::super::pinned::PINNED_BINDING_PREFIX)
+        );
+    }
+
+    #[test]
+    fn tracks_host_arch_on_linux_by_default_and_protects_positional_args() {
+        let config: DevShellDefinition =
+            serde_yaml::from_str("devShell:\n  package:\n    stable:\n      - name: bash\n")
+                .unwrap();
+
+        let bindings = render_docker_let_bindings(&config, &[]);
+
+        assert!(bindings.contains(
+            "lazynixDockerTargetSystem = builtins.replaceStrings [ \"darwin\" ] [ \"linux\" ] system;"
+        ));
+        assert!(bindings.contains("lazynix_docker_saved_args=(\"$@\")"));
+        assert!(bindings.contains("set --\n            source ${lazynixDockerInitScript}"));
+        assert!(bindings.contains("unset lazynix_docker_saved_args"));
+    }
+
+    #[test]
+    fn orders_user_packages_before_fallback_base_runtime_packages() {
+        let config: DevShellDefinition = serde_yaml::from_str(
+            r#"
+devShell:
+  docker:
+    os: linux
+    arch: amd64
+    workdir: /app
+  package:
+    stable:
+      - name: python312
+    unstable:
+      - name: coreutils
+"#,
+        )
+        .unwrap();
+
+        let bindings = render_docker_let_bindings(&config, &[]);
+        let output = render_docker_package_output(&config, &[]);
+
+        assert!(bindings.contains("lazynixDockerTargetSystem = \"x86_64-linux\";"));
+        assert!(output.contains("WorkingDir = \"/app\";"));
+        assert!(output.contains("PATH=/bin:/sbin:/usr/bin:/usr/sbin"));
+        assert!(output.contains("LANG=C.UTF-8"));
+
+        let unstable_pos = output
+            .find("lazynixDockerUnstablePackages.coreutils")
+            .unwrap();
+        let stable_pos = output
+            .find("lazynixDockerStablePackages.python312")
+            .unwrap();
+        let base_pos = output
+            .find("# Base runtime packages for isolated Docker DevShell")
+            .unwrap();
+        assert!(unstable_pos < stable_pos);
+        assert!(stable_pos < base_pos);
+    }
+}

@@ -15,7 +15,7 @@ for dir in "${EXAMPLES_DIR}"/*/; do
 		continue
 	fi
 	echo "Regenerating ${dir}"
-	"${LNIX_BIN}" -C "${dir}" run -- true
+	"${LNIX_BIN}" -C "${dir}" generate
 	processed=$((processed + 1))
 done
 

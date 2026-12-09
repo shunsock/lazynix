@@ -41,11 +41,13 @@ jobs:
               - crates/lnix-domain/src/service/flake/**
               - crates/lnix-domain/src/**
               - crates/lnix-app/src/**
+              - crates/lnix-infra/src/**
               - crates/lnix/src/**
               - crates/*/Cargo.toml
               - Cargo.toml
               - Cargo.lock
               - examples/**
+              - .github/scripts/verify_examples_sync.sh
               - .github/workflows/verify_examples_sync.yml
 
   verify:
@@ -83,8 +85,6 @@ jobs:
 
       # 再生成と差分検証の本体は .github/scripts/verify_examples_sync.sh に切り出している。
       # ローカルで shellcheck や実行検証を回せるよう、ワークフロー内 shell では持たない。
-      # 現状 lnix には generate-only なサブコマンドが無いため、スクリプト内では副作用として
-      # flake.nix を再生成する `lnix run -- true` (true は nix develop 内で成功する no-op)
-      # を回避策に使う。専用サブコマンドが追加されたらスクリプト側を差し替える。
+      # スクリプト内では `lnix -C <dir> generate` でシェルに入らず flake.nix のみを再生成する。
       - name: Verify examples are in sync
         run: bash .github/scripts/verify_examples_sync.sh

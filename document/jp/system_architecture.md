@@ -44,7 +44,7 @@ crates/
 **クレート:** `lnix-app` (ライブラリ)
 **責務:** ドメインのポートに対してユースケースをオーケストレーションする。
 
-各サブコマンドは `usecase/` 配下の `fn(&Deps, ...) -> Result<i32, ApplicationError>` 形状の関数に対応します。`Deps` は、ユースケースが触れうるすべてのポートを借用でまとめたバンドルで、`ConfigRepository`、`FlakeWriter`、`FlakeReader`、`EnvFilePresenceChecker`、`ProjectScaffolder`、`NixRunner`、`NixEvaluator`、`VersionResolver`、`ReporterPort` を含みます。
+各サブコマンドは `usecase/` 配下の `fn(&Deps, ...) -> Result<i32, ApplicationError>` 形状の関数に対応します。`Deps` は、ユースケースが触れうるすべてのポートを借用でまとめたバンドルで、`ConfigRepository`、`FlakeWriter`、`FlakeReader`、`EnvFilePresenceChecker`、`ProjectScaffolder`、`NixRunner`、`DockerContainerRunner`、`NixEvaluator`、`VersionResolver`、`ReporterPort` を含みます。
 
 ユースケースは UI 文言を組み立てません。進行状況は `lnix-app` の `UseCaseEvent` (意味を持つイベント) として `ReporterPort` へ渡し、文言化とレイアウトは `lnix` バイナリ側の `TerminalPresenter` が担います。この分離により、JSON 出力・TUI・`--quiet`・i18n はプレゼンタの差し替えだけで追加できます。
 
@@ -63,10 +63,10 @@ crates/
 
 ドメインは 4 つのサブモジュールに分かれます:
 
-- `definition/` — 設定 AST: `DevShellDefinition`、`DevShell`、`Package`、`PackageEntry`、`PinnedPackageEntry`、`Env`、`EnvVar`、`TaskDef`、`Settings`。加えて `validate_config` は、非致命の指摘を `Diagnostic` 値として返し、致命的な違反は `ValidationError` として返します。
-- `values/` — 構築時に不変条件を検証する値オブジェクト: `PackageName`、`PackageVersion`、`TaskName`、`EnvVarName`、`RegistryUrl`。下流コードで不正な値を表現不可能にすると同時に、生成される Nix 式や起動されるサブプロセスへ流れる値に対するシェルインジェクション対策も兼ねます。
-- `service/` — 純粋なドメインサービス: `flake::render_flake` (`DevShellDefinition` を `flake.nix` 文字列に変換)、`lint::*` (生の `nix eval` エラーを分類して検証レポートを整形)、`task::interpolate_command` (CLI 引数をタスクテンプレートに展開)。
-- `interface/` — ポート。トレイトは `interface::persistence` (`ConfigRepository`、`FlakeWriter`、`FlakeReader`、`EnvFilePresenceChecker`、`ProjectScaffolder`) と `interface::gateway` (`NixRunner`、`NixEvaluator`、`VersionResolver`) に分類されます。プレゼンテーションのポート (`ReporterPort`) はドメインの語彙ではないため、`lnix-app` 側に置かれます。
+- `definition/` — 設定 AST: `DevShellDefinition`、`DevShell`、`DevShellRuntime`、`DockerContainerConfig`、`Package`、`PackageEntry`、`PinnedPackageEntry`、`Env`、`EnvVar`、`TaskDef`、`Settings`。加えて `validate_config` は、非致命の指摘を `Diagnostic` 値として返し、致命的な違反は `ValidationError` として返します (`diagnose_docker_unmounted_host_paths` は Docker 実行時のワークスペース外パス警告を返します)。
+- `values/` — 構築時に不変条件を検証する値オブジェクト: `PackageName`、`PackageVersion`、`TaskName`、`EnvVarName`、`RegistryUrl`、`CommitSha`、`DockerTargetArch`、`DockerTargetOs`、`DockerWorkdirPath`、`DockerNetworkMode`、`DockerPortMapping`、`DockerImageReference`。下流コードで不正な値を表現不可能にすると同時に、生成される Nix 式や起動されるサブプロセスへ流れる値に対するシェルインジェクション対策も兼ねます。
+- `service/` — 純粋なドメインサービス: `flake::render_flake` (`DevShellDefinition` を `devShells.default` と `packages.docker` を含む `flake.nix` 文字列に変換)、`docker_runtime::*` (キャッシュタグ導出・`docker load` 出力解析・エラー分類・`docker run` 引数構築)、`lint::*` (生の `nix eval` エラーを分類して検証レポートを整形)、`task::interpolate_command` (CLI 引数をタスクテンプレートに展開)。
+- `interface/` — ポート。トレイトは `interface::persistence` (`ConfigRepository`、`FlakeWriter`、`FlakeReader`、`EnvFilePresenceChecker`、`ProjectScaffolder`) と `interface::gateway` (`NixRunner`、`DockerContainerRunner`、`NixEvaluator`、`VersionResolver`) に分類されます。プレゼンテーションのポート (`ReporterPort`) はドメインの語彙ではないため、`lnix-app` 側に置かれます。
 
 ### lnix-infra
 
@@ -102,7 +102,9 @@ lnix  ─►  lnix-app  ─►  lnix-domain  ◄─  lnix-infra
 ```
 DevShellDefinition
   └── DevShell
-        ├── allowUnfree:  bool                     (デフォルト: true)
+        ├── allowUnfree:  bool                        (デフォルト: true)
+        ├── runtime:      DevShellRuntime             (デフォルト: nix; nix | docker)
+        ├── docker:       Option<DockerContainerConfig> # { os, arch?, workdir, network, ports }
         ├── package: Package
         │     ├── stable:   Vec<PackageEntry>              # { name: PackageName }
         │     ├── unstable: Vec<PackageEntry>              # { name: PackageName }

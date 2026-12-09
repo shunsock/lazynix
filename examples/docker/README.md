@@ -1,0 +1,58 @@
+# Docker Isolation Example
+
+Run the exact same Nix-defined DevShell inside an isolated Linux Docker container built via `dockerTools.buildLayeredImage`, or switch back to native `nix develop` on demand.
+
+## Pre-Requirements
+
+- [Nix](https://nixos.org/download/)
+- Docker (Docker Desktop, OrbStack, or `dockerd`) when using `runtime: docker` or `--docker`
+  - On macOS (Darwin), building Linux container images via Nix requires a configured Nix Linux builder (e.g., OrbStack or `nix.linux-builder`).
+
+## Configuration
+
+```yaml
+devShell:
+  allowUnfree: true
+  runtime: docker
+  docker:
+    os: linux
+    arch: x86_64
+    workdir: /workspace
+    network: bridge
+    ports:
+      - "127.0.0.1:8080:8080"
+  package:
+    stable:
+      - name: python312
+      - name: uv
+    unstable: []
+    pinned: []
+  shellHook:
+    - "echo Isolated DevShell ready on $(uname -s)/$(uname -m)"
+```
+
+## Switching Between Docker and Nix Native
+
+```bash
+# Enter isolated Docker container (default when runtime: docker)
+lnix develop
+
+# Run a single command inside the isolated Docker container
+lnix run -- python --version
+
+# Temporarily run on the host via native `nix develop`
+lnix develop --nix
+
+# In projects with `runtime: nix` (the default), opt into Docker per command
+lnix develop --docker
+```
+
+## Escape Hatch (Pure Nix + Docker)
+
+The generated `flake.nix` exposes `packages.docker` directly, so you can build and load the image without `lnix`:
+
+```bash
+nix build .#docker
+docker load < result
+docker run --rm --init -it --platform linux/amd64 --mount "type=bind,source=$PWD,target=/workspace" -w /workspace lazynix-docker-devshell:latest
+```

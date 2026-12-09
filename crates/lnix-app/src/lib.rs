@@ -19,10 +19,12 @@ mod event;
 mod mocks;
 mod pipeline;
 mod reporter;
+mod runtime;
 mod usecase;
 
 pub use deps::Deps;
 pub use error::ApplicationError;
 pub use event::UseCaseEvent;
 pub use reporter::ReporterPort;
+pub use runtime::{DevShellRuntimeOverride, resolve_effective_dev_shell_runtime};
 pub use usecase::{develop, generate, init, lint, run, search, task, test, update};

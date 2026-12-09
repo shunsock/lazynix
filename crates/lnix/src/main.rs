@@ -5,9 +5,9 @@ mod presenter;
 use std::process;
 
 use clap::Parser;
-use lnix_app::{ApplicationError, Deps};
+use lnix_app::{ApplicationError, Deps, DevShellRuntimeOverride};
 
-use cli_parser::{Cli, Commands};
+use cli_parser::{Cli, Commands, RuntimeSelectionArgs};
 use composition::AdapterSet;
 
 fn main() {
@@ -27,6 +27,16 @@ fn main() {
     }
 }
 
+fn to_runtime_override(args: RuntimeSelectionArgs) -> Option<DevShellRuntimeOverride> {
+    if args.docker {
+        Some(DevShellRuntimeOverride::Docker)
+    } else if args.nix {
+        Some(DevShellRuntimeOverride::Nix)
+    } else {
+        None
+    }
+}
+
 /// Dispatches the parsed subcommand into its use-case. This is the
 /// only place clap types meet the application layer.
 fn route(command: Commands, d: &Deps) -> Result<i32, ApplicationError> {
@@ -34,14 +44,23 @@ fn route(command: Commands, d: &Deps) -> Result<i32, ApplicationError> {
         Commands::Init { force } => lnix_app::init(d, force),
         Commands::Update => lnix_app::update(d),
         Commands::Generate => lnix_app::generate(d),
-        Commands::Develop { update } => lnix_app::develop(d, update),
-        Commands::Test { update } => lnix_app::test(d, update),
+        Commands::Develop { update, runtime } => {
+            lnix_app::develop(d, update, to_runtime_override(runtime))
+        }
+        Commands::Test { update, runtime } => {
+            lnix_app::test(d, update, to_runtime_override(runtime))
+        }
         Commands::Run {
             update,
             no_regen,
+            runtime,
             command,
-        } => lnix_app::run(d, update, !no_regen, command),
-        Commands::Task { task_name, args } => lnix_app::task(d, &task_name, &args),
+        } => lnix_app::run(d, update, !no_regen, to_runtime_override(runtime), command),
+        Commands::Task {
+            runtime,
+            task_name,
+            args,
+        } => lnix_app::task(d, &task_name, &args, to_runtime_override(runtime)),
         Commands::Lint { verbose, arch } => lnix_app::lint(d, verbose, arch.as_deref()),
         Commands::Search {
             package_name,

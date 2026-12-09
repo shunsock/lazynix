@@ -1,14 +1,15 @@
 //! Shared subprocess execution for the gateway adapters.
 //!
-//! Two helpers, one per execution shape, so stdio wiring and
-//! error mapping live in exactly one place:
+//! Two execution shapes exist across all gateways, so stdio wiring lives
+//! in one place:
 //!
-//! - [`run_inherit`] — interactive commands; the child owns the
-//!   terminal and only the exit code comes back.
-//! - [`run_capture`] — capturing commands; stdout/stderr come back for
-//!   the caller to interpret.
+//! - [`run_inherit`] / [`run_inherit_status`] — interactive commands;
+//!   the child owns the terminal and only the exit status comes back.
+//! - [`run_capture`] / [`run_capture_raw`] — capturing commands;
+//!   stdout/stderr come back for the caller to interpret.
 
-use std::process::{Command, Stdio};
+use std::io;
+use std::process::{Command, ExitStatus, Output, Stdio};
 
 use lnix_domain::NixError;
 
@@ -16,28 +17,41 @@ use lnix_domain::NixError;
 #[derive(Debug)]
 pub(crate) struct Captured {
     pub success: bool,
+    pub exit_code: Option<i32>,
     pub stdout: String,
     pub stderr: String,
 }
 
-/// Runs `command` with inherited stdio and returns its exit code.
-pub(crate) fn run_inherit(mut command: Command) -> Result<i32, NixError> {
-    let status = command
+/// Low-level inherited-stdio runner returning the raw [`ExitStatus`].
+pub(crate) fn run_inherit_status(mut command: Command) -> io::Result<ExitStatus> {
+    command
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
-        .status()?;
+        .status()
+}
+
+/// Low-level output-capturing runner returning the raw [`Output`].
+pub(crate) fn run_capture_raw(mut command: Command) -> io::Result<Output> {
+    command.output()
+}
+
+/// Runs `command` with inherited stdio and returns its exit code as a
+/// [`NixError`] result.
+pub(crate) fn run_inherit(command: Command) -> Result<i32, NixError> {
+    let status = run_inherit_status(command)?;
     status.code().ok_or(NixError::NoExitCode)
 }
 
-/// Runs `command` capturing stdout/stderr.
+/// Runs `command` capturing stdout/stderr as UTF-8 for `nix` gateways.
 ///
 /// A non-zero exit is NOT an error here: capturing callers (eval,
 /// version resolution) interpret failure output themselves.
-pub(crate) fn run_capture(mut command: Command) -> Result<Captured, NixError> {
-    let output = command.output()?;
+pub(crate) fn run_capture(command: Command) -> Result<Captured, NixError> {
+    let output = run_capture_raw(command)?;
     Ok(Captured {
         success: output.status.success(),
+        exit_code: output.status.code(),
         stdout: String::from_utf8(output.stdout)?,
         stderr: String::from_utf8(output.stderr)?,
     })
@@ -65,6 +79,7 @@ mod tests {
         let captured = run_capture(command).unwrap();
 
         assert!(captured.success);
+        assert_eq!(captured.exit_code, Some(0));
         assert_eq!(captured.stdout, "out\n");
         assert_eq!(captured.stderr, "err\n");
     }
@@ -77,6 +92,7 @@ mod tests {
         let captured = run_capture(command).unwrap();
 
         assert!(!captured.success);
+        assert_eq!(captured.exit_code, Some(1));
         assert_eq!(captured.stderr, "boom\n");
     }
 

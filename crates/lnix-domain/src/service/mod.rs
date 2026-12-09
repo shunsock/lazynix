@@ -4,6 +4,7 @@
 //! display-ready strings. Anything that touches the filesystem, a
 //! subprocess, or stdout belongs behind [`crate::interface`] instead.
 
+pub mod docker_runtime;
 pub mod flake;
 pub mod lint;
 pub mod task;

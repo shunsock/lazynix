@@ -1,4 +1,4 @@
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
@@ -24,6 +24,18 @@ pub struct Cli {
     pub command: Commands,
 }
 
+/// Mutually-exclusive CLI flags overriding `devShell.runtime` in `lazynix.yaml`.
+#[derive(Args, Debug, Clone, Copy, Default)]
+pub struct RuntimeSelectionArgs {
+    /// Run inside an isolated Docker container built from flake.nix
+    #[arg(long, conflicts_with = "nix")]
+    pub docker: bool,
+
+    /// Run natively via `nix develop` (overrides `runtime: docker` in lazynix.yaml)
+    #[arg(long, conflicts_with = "docker")]
+    pub nix: bool,
+}
+
 #[derive(Subcommand, Debug)]
 pub enum Commands {
     /// Initialize a new LazyNix project with template files
@@ -39,11 +51,14 @@ pub enum Commands {
     /// Generate flake.nix from lazynix.yaml without entering the shell
     Generate,
 
-    /// Generate flake.nix from lazynix.yaml and enter nix develop shell
+    /// Generate flake.nix from lazynix.yaml and enter development shell
     Develop {
         /// Update flake.lock before entering the shell
         #[arg(long)]
         update: bool,
+
+        #[command(flatten)]
+        runtime: RuntimeSelectionArgs,
     },
 
     /// Run a command in the development environment
@@ -56,6 +71,9 @@ pub enum Commands {
         #[arg(long)]
         no_regen: bool,
 
+        #[command(flatten)]
+        runtime: RuntimeSelectionArgs,
+
         /// The command to run in the development environment
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         command: Vec<String>,
@@ -66,10 +84,16 @@ pub enum Commands {
         /// Update flake.lock before running tests
         #[arg(long)]
         update: bool,
+
+        #[command(flatten)]
+        runtime: RuntimeSelectionArgs,
     },
 
     /// Run a task defined in lazynix.yaml
     Task {
+        #[command(flatten)]
+        runtime: RuntimeSelectionArgs,
+
         /// Name of the task to run
         task_name: String,
 

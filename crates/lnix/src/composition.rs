@@ -8,7 +8,10 @@ use std::path::Path;
 
 use lnix_app::Deps;
 use lnix_infra::WorkspacePaths;
-use lnix_infra::gateway::{NixVersionsResolver, SubprocessNixEvaluator, SubprocessNixRunner};
+use lnix_infra::gateway::{
+    NixVersionsResolver, SubprocessDockerContainerRunner, SubprocessNixEvaluator,
+    SubprocessNixRunner,
+};
 use lnix_infra::persistence::{
     FsConfigRepository, FsEnvFileChecker, FsFlakeReader, FsFlakeWriter, FsProjectScaffolder,
 };
@@ -23,6 +26,7 @@ pub struct AdapterSet {
     env: FsEnvFileChecker,
     scaffolder: FsProjectScaffolder,
     nix: SubprocessNixRunner,
+    docker_container_runner: SubprocessDockerContainerRunner,
     nix_eval: SubprocessNixEvaluator,
     resolver: NixVersionsResolver,
     reporter: TerminalPresenter,
@@ -36,8 +40,9 @@ impl AdapterSet {
             flake_writer: FsFlakeWriter::new(paths.clone()),
             flake_reader: FsFlakeReader::new(paths.clone()),
             env: FsEnvFileChecker::new(paths.clone()),
-            scaffolder: FsProjectScaffolder::new(paths),
-            nix: SubprocessNixRunner,
+            scaffolder: FsProjectScaffolder::new(paths.clone()),
+            nix: SubprocessNixRunner::new(paths.clone()),
+            docker_container_runner: SubprocessDockerContainerRunner::new(paths),
             nix_eval: SubprocessNixEvaluator,
             resolver: NixVersionsResolver,
             reporter: TerminalPresenter,
@@ -52,6 +57,7 @@ impl AdapterSet {
             env: &self.env,
             scaffolder: &self.scaffolder,
             nix: &self.nix,
+            docker_container_runner: &self.docker_container_runner,
             nix_eval: &self.nix_eval,
             resolver: &self.resolver,
             reporter: &self.reporter,

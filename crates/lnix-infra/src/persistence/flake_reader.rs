@@ -464,4 +464,36 @@ pinnedPkgs-go-1-21-13.go_1_21_second
         expected.insert(key("go", "1.21.13"), resolution(SHA_GO, "go_1_21"));
         assert_eq!(inputs, expected);
     }
+
+    #[test]
+    fn round_trips_full_rendered_flake_containing_docker_pinned_bindings() {
+        let config: lnix_domain::DevShellDefinition = serde_yaml::from_str(&format!(
+            r#"
+devShell:
+  runtime: docker
+  package:
+    stable:
+      - name: python312
+    pinned:
+      - name: go
+        version: "1.21.13"
+        resolvedCommit: "{SHA_GO}"
+        resolvedAttr: "go_1_21"
+"#
+        ))
+        .unwrap();
+        let rendered = lnix_domain::render_flake(&config, None);
+        assert!(rendered.contains("lazynixDockerPinnedPkgs-go-1-21-13.go_1_21"));
+
+        let dir = TempDir::new().unwrap();
+        write_flake(&dir, &rendered);
+
+        let inputs = reader_for(&dir)
+            .read_pinned_inputs(&known(&[("go", "1.21.13")]))
+            .unwrap();
+
+        let mut expected = HashMap::new();
+        expected.insert(key("go", "1.21.13"), resolution(SHA_GO, "go_1_21"));
+        assert_eq!(inputs, expected);
+    }
 }
