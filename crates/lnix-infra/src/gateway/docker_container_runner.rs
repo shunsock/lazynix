@@ -24,40 +24,80 @@ use lnix_domain::{
 use crate::paths::WorkspacePaths;
 use crate::process::{Captured, run_capture_raw, run_inherit_status};
 
+/// Program path and any fixed leading arguments (empty in production;
+/// `sh -c <script> <arg0>` in tests so parallel `fork()` calls never hit
+/// Linux `ETXTBSY` on newly written script files).
+#[derive(Debug, Clone)]
+struct SubprocessExecutable {
+    program: PathBuf,
+    leading_args: Vec<String>,
+}
+
+impl SubprocessExecutable {
+    fn binary(name: impl Into<PathBuf>) -> Self {
+        Self {
+            program: name.into(),
+            leading_args: Vec::new(),
+        }
+    }
+
+    #[cfg(test)]
+    fn inline_shell_script(script: &str) -> Self {
+        Self {
+            program: PathBuf::from("sh"),
+            leading_args: vec![
+                "-c".to_string(),
+                script.to_string(),
+                "fake-subprocess".to_string(),
+            ],
+        }
+    }
+
+    fn command(&self) -> Command {
+        let mut cmd = Command::new(&self.program);
+        cmd.args(&self.leading_args);
+        cmd
+    }
+}
+
 /// Concrete [`DockerContainerRunner`] invoking `nix` and `docker`
 /// subprocesses anchored to [`WorkspacePaths`].
 pub struct SubprocessDockerContainerRunner {
     paths: WorkspacePaths,
-    nix_program: PathBuf,
-    docker_program: PathBuf,
+    nix_executable: SubprocessExecutable,
+    docker_executable: SubprocessExecutable,
 }
 
 impl SubprocessDockerContainerRunner {
     pub fn new(paths: WorkspacePaths) -> Self {
         Self {
             paths,
-            nix_program: PathBuf::from("nix"),
-            docker_program: PathBuf::from("docker"),
+            nix_executable: SubprocessExecutable::binary("nix"),
+            docker_executable: SubprocessExecutable::binary("docker"),
         }
     }
 
     #[cfg(test)]
-    fn with_programs(paths: WorkspacePaths, nix_program: PathBuf, docker_program: PathBuf) -> Self {
+    fn with_executables(
+        paths: WorkspacePaths,
+        nix_executable: SubprocessExecutable,
+        docker_executable: SubprocessExecutable,
+    ) -> Self {
         Self {
             paths,
-            nix_program,
-            docker_program,
+            nix_executable,
+            docker_executable,
         }
     }
 
     fn nix_command(&self) -> Command {
-        let mut command = Command::new(&self.nix_program);
+        let mut command = self.nix_executable.command();
         command.current_dir(self.paths.config_dir());
         command
     }
 
     fn docker_command(&self) -> Command {
-        Command::new(&self.docker_program)
+        self.docker_executable.command()
     }
 
     fn capture_nix(&self, command: Command) -> Result<Captured, DockerExecutionError> {
@@ -283,8 +323,6 @@ impl DockerContainerRunner for SubprocessDockerContainerRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
-    use std::os::unix::fs::PermissionsExt;
     use tempfile::TempDir;
 
     const STORE_TARBALL: &str =
@@ -296,26 +334,13 @@ mod tests {
         dir
     }
 
-    fn write_executable_script(dir: &TempDir, filename: &str, body: &str) -> PathBuf {
-        let path = dir.path().join(filename);
-        {
-            let mut file = fs::File::create(&path).unwrap();
-            file.write_all(body.as_bytes()).unwrap();
-            let mut perms = file.metadata().unwrap().permissions();
-            perms.set_mode(0o755);
-            file.set_permissions(perms).unwrap();
-            file.sync_all().unwrap();
-        }
-        path
-    }
-
     #[test]
     fn refuses_to_traverse_parent_directories_when_flake_file_is_missing() {
         let dir = TempDir::new().unwrap();
-        let runner = SubprocessDockerContainerRunner::with_programs(
+        let runner = SubprocessDockerContainerRunner::with_executables(
             WorkspacePaths::new(dir.path()),
-            PathBuf::from("nix"),
-            PathBuf::from("docker"),
+            SubprocessExecutable::binary("nix"),
+            SubprocessExecutable::binary("docker"),
         );
 
         let result = runner.prepare_dev_shell_image();
@@ -329,10 +354,10 @@ mod tests {
     #[test]
     fn maps_missing_docker_binary_to_docker_cli_not_found() {
         let dir = setup_workspace_with_flake();
-        let runner = SubprocessDockerContainerRunner::with_programs(
+        let runner = SubprocessDockerContainerRunner::with_executables(
             WorkspacePaths::new(dir.path()),
-            PathBuf::from("nix"),
-            dir.path().join("nonexistent-docker-binary"),
+            SubprocessExecutable::binary("nix"),
+            SubprocessExecutable::binary(dir.path().join("nonexistent-docker-binary")),
         );
 
         let result = runner.prepare_dev_shell_image();
@@ -347,17 +372,14 @@ mod tests {
     fn fails_fast_before_nix_build_when_docker_daemon_is_stopped() {
         let dir = setup_workspace_with_flake();
         let nix_marker = dir.path().join("nix_called");
-        let fake_nix = write_executable_script(
-            &dir,
-            "fake-nix",
-            &format!("#!/bin/sh\ntouch '{}'\nexit 0\n", nix_marker.display()),
+        let fake_nix = SubprocessExecutable::inline_shell_script(&format!(
+            "touch '{}'; exit 0",
+            nix_marker.display()
+        ));
+        let fake_docker = SubprocessExecutable::inline_shell_script(
+            "echo 'Cannot connect to the Docker daemon' >&2; exit 1",
         );
-        let fake_docker = write_executable_script(
-            &dir,
-            "fake-docker",
-            "#!/bin/sh\necho 'Cannot connect to the Docker daemon' >&2\nexit 1\n",
-        );
-        let runner = SubprocessDockerContainerRunner::with_programs(
+        let runner = SubprocessDockerContainerRunner::with_executables(
             WorkspacePaths::new(dir.path()),
             fake_nix,
             fake_docker,
@@ -378,13 +400,11 @@ mod tests {
     #[test]
     fn classifies_socket_permission_error_as_daemon_access_failed() {
         let dir = setup_workspace_with_flake();
-        let fake_nix = write_executable_script(&dir, "fake-nix", "#!/bin/sh\nexit 0\n");
-        let fake_docker = write_executable_script(
-            &dir,
-            "fake-docker",
-            "#!/bin/sh\necho 'permission denied while trying to connect to /var/run/docker.sock' >&2\nexit 1\n",
+        let fake_nix = SubprocessExecutable::inline_shell_script("exit 0");
+        let fake_docker = SubprocessExecutable::inline_shell_script(
+            "echo 'permission denied while trying to connect to /var/run/docker.sock' >&2; exit 1",
         );
-        let runner = SubprocessDockerContainerRunner::with_programs(
+        let runner = SubprocessDockerContainerRunner::with_executables(
             WorkspacePaths::new(dir.path()),
             fake_nix,
             fake_docker,
@@ -402,20 +422,13 @@ mod tests {
     fn skips_docker_load_when_store_hash_tag_is_already_cached() {
         let dir = setup_workspace_with_flake();
         let log_file = dir.path().join("docker.log");
-        let fake_nix = write_executable_script(
-            &dir,
-            "fake-nix",
-            &format!("#!/bin/sh\necho '{STORE_TARBALL}'\n"),
-        );
-        let fake_docker = write_executable_script(
-            &dir,
-            "fake-docker",
-            &format!(
-                "#!/bin/sh\necho \"$*\" >> '{}'\nexit 0\n",
-                log_file.display()
-            ),
-        );
-        let runner = SubprocessDockerContainerRunner::with_programs(
+        let fake_nix =
+            SubprocessExecutable::inline_shell_script(&format!("echo '{STORE_TARBALL}'"));
+        let fake_docker = SubprocessExecutable::inline_shell_script(&format!(
+            "echo \"$*\" >> '{}'; exit 0",
+            log_file.display()
+        ));
+        let runner = SubprocessDockerContainerRunner::with_executables(
             WorkspacePaths::new(dir.path()),
             fake_nix,
             fake_docker,
@@ -436,38 +449,20 @@ mod tests {
     fn loads_and_tags_tarball_on_cache_miss() {
         let dir = setup_workspace_with_flake();
         let log_file = dir.path().join("docker.log");
-        let fake_nix = write_executable_script(
-            &dir,
-            "fake-nix",
-            &format!("#!/bin/sh\necho '{STORE_TARBALL}'\n"),
-        );
-        let fake_docker = write_executable_script(
-            &dir,
-            "fake-docker",
-            &format!(
-                r#"#!/bin/sh
+        let fake_nix =
+            SubprocessExecutable::inline_shell_script(&format!("echo '{STORE_TARBALL}'"));
+        let fake_docker = SubprocessExecutable::inline_shell_script(&format!(
+            r#"
 echo "$*" >> '{}'
-if [ "$1" = "info" ]; then
-  echo "27.0.0"
-  exit 0
-fi
-if [ "$1" = "image" ] && [ "$2" = "inspect" ]; then
-  echo "Error: No such image" >&2
-  exit 1
-fi
-if [ "$1" = "load" ]; then
-  echo "Loaded image: lazynix-docker-devshell:latest"
-  exit 0
-fi
-if [ "$1" = "tag" ]; then
-  exit 0
-fi
+if [ "$1" = "info" ]; then echo "27.0.0"; exit 0; fi
+if [ "$1" = "image" ] && [ "$2" = "inspect" ]; then echo "Error: No such image" >&2; exit 1; fi
+if [ "$1" = "load" ]; then echo "Loaded image: lazynix-docker-devshell:latest"; exit 0; fi
+if [ "$1" = "tag" ]; then exit 0; fi
 exit 1
 "#,
-                log_file.display()
-            ),
-        );
-        let runner = SubprocessDockerContainerRunner::with_programs(
+            log_file.display()
+        ));
+        let runner = SubprocessDockerContainerRunner::with_executables(
             WorkspacePaths::new(dir.path()),
             fake_nix,
             fake_docker,
@@ -489,22 +484,17 @@ exit 1
     #[test]
     fn reports_load_and_tag_failures_with_dedicated_errors() {
         let dir = setup_workspace_with_flake();
-        let fake_nix = write_executable_script(
-            &dir,
-            "fake-nix",
-            &format!("#!/bin/sh\necho '{STORE_TARBALL}'\n"),
-        );
-        let failing_load_docker = write_executable_script(
-            &dir,
-            "fake-docker-load-fail",
-            r#"#!/bin/sh
+        let fake_nix =
+            SubprocessExecutable::inline_shell_script(&format!("echo '{STORE_TARBALL}'"));
+        let failing_load_docker = SubprocessExecutable::inline_shell_script(
+            r#"
 if [ "$1" = "info" ]; then exit 0; fi
 if [ "$1" = "image" ]; then exit 1; fi
 if [ "$1" = "load" ]; then echo "corrupt tar" >&2; exit 1; fi
 exit 1
 "#,
         );
-        let load_runner = SubprocessDockerContainerRunner::with_programs(
+        let load_runner = SubprocessDockerContainerRunner::with_executables(
             WorkspacePaths::new(dir.path()),
             fake_nix.clone(),
             failing_load_docker,
@@ -514,10 +504,8 @@ exit 1
             Err(DockerExecutionError::DockerImageLoadFailed(msg)) if msg == "corrupt tar"
         ));
 
-        let failing_tag_docker = write_executable_script(
-            &dir,
-            "fake-docker-tag-fail",
-            r#"#!/bin/sh
+        let failing_tag_docker = SubprocessExecutable::inline_shell_script(
+            r#"
 if [ "$1" = "info" ]; then exit 0; fi
 if [ "$1" = "image" ]; then exit 1; fi
 if [ "$1" = "load" ]; then echo "Loaded image: lazynix-docker-devshell:latest"; exit 0; fi
@@ -525,7 +513,7 @@ if [ "$1" = "tag" ]; then echo "tag refused" >&2; exit 1; fi
 exit 1
 "#,
         );
-        let tag_runner = SubprocessDockerContainerRunner::with_programs(
+        let tag_runner = SubprocessDockerContainerRunner::with_executables(
             WorkspacePaths::new(dir.path()),
             fake_nix,
             failing_tag_docker,
@@ -539,13 +527,11 @@ exit 1
     #[test]
     fn classifies_darwin_linux_builder_error_from_nix_build() {
         let dir = setup_workspace_with_flake();
-        let fake_nix = write_executable_script(
-            &dir,
-            "fake-nix",
-            "#!/bin/sh\necho \"error: a 'aarch64-linux' with features {} is required to build '/nix/store/x.drv', but I am a 'aarch64-darwin'\" >&2\nexit 1\n",
+        let fake_nix = SubprocessExecutable::inline_shell_script(
+            "echo \"error: a 'aarch64-linux' with features {} is required to build '/nix/store/x.drv', but I am a 'aarch64-darwin'\" >&2; exit 1",
         );
-        let fake_docker = write_executable_script(&dir, "fake-docker", "#!/bin/sh\nexit 0\n");
-        let runner = SubprocessDockerContainerRunner::with_programs(
+        let fake_docker = SubprocessExecutable::inline_shell_script("exit 0");
+        let runner = SubprocessDockerContainerRunner::with_executables(
             WorkspacePaths::new(dir.path()),
             fake_nix,
             fake_docker,
@@ -563,23 +549,19 @@ exit 1
     fn executes_all_four_container_modes_and_propagates_exit_codes() {
         let dir = setup_workspace_with_flake();
         let log_file = dir.path().join("run.log");
-        let fake_docker = write_executable_script(
-            &dir,
-            "fake-docker-run",
-            &format!(
-                r#"#!/bin/sh
+        let fake_docker = SubprocessExecutable::inline_shell_script(&format!(
+            r#"
 echo "$*" >> '{}'
 case "$*" in
   *fail_me*) exit 19 ;;
   *) exit 0 ;;
 esac
 "#,
-                log_file.display()
-            ),
-        );
-        let runner = SubprocessDockerContainerRunner::with_programs(
+            log_file.display()
+        ));
+        let runner = SubprocessDockerContainerRunner::with_executables(
             WorkspacePaths::new(dir.path()),
-            PathBuf::from("nix"),
+            SubprocessExecutable::binary("nix"),
             fake_docker,
         );
         let image: DockerImageReference = "lazynix-docker-devshell:hash123".parse().unwrap();
@@ -606,11 +588,10 @@ esac
             0
         );
 
-        let failing_shell_docker =
-            write_executable_script(&dir, "fake-docker-shell-fail", "#!/bin/sh\nexit 23\n");
-        let failing_shell_runner = SubprocessDockerContainerRunner::with_programs(
+        let failing_shell_docker = SubprocessExecutable::inline_shell_script("exit 23");
+        let failing_shell_runner = SubprocessDockerContainerRunner::with_executables(
             WorkspacePaths::new(dir.path()),
-            PathBuf::from("nix"),
+            SubprocessExecutable::binary("nix"),
             failing_shell_docker,
         );
         assert!(matches!(
