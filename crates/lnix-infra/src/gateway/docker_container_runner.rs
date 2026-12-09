@@ -22,7 +22,7 @@ use lnix_domain::{
 };
 
 use crate::paths::WorkspacePaths;
-use crate::process::{Captured, run_capture_raw, run_inherit_status};
+use crate::process::{Captured, run_inherit_status};
 
 /// Program path and any fixed leading arguments (empty in production;
 /// `sh -c <script> <arg0>` in tests so parallel `fork()` calls never hit
@@ -100,24 +100,14 @@ impl SubprocessDockerContainerRunner {
         self.docker_executable.command()
     }
 
-    fn capture_nix(&self, command: Command) -> Result<Captured, DockerExecutionError> {
-        let output = run_capture_raw(command)?;
-        Ok(Captured {
-            success: output.status.success(),
-            exit_code: output.status.code(),
-            stdout: String::from_utf8(output.stdout)?,
-            stderr: String::from_utf8(output.stderr)?,
-        })
+    fn capture_nix(&self, mut command: Command) -> Result<Captured, DockerExecutionError> {
+        let output = command.output()?;
+        Ok(Captured::from_output(output)?)
     }
 
-    fn capture_docker(&self, command: Command) -> Result<Captured, DockerExecutionError> {
-        let output = run_capture_raw(command).map_err(map_docker_spawn_error)?;
-        Ok(Captured {
-            success: output.status.success(),
-            exit_code: output.status.code(),
-            stdout: String::from_utf8(output.stdout)?,
-            stderr: String::from_utf8(output.stderr)?,
-        })
+    fn capture_docker(&self, mut command: Command) -> Result<Captured, DockerExecutionError> {
+        let output = command.output().map_err(map_docker_spawn_error)?;
+        Ok(Captured::from_output(output)?)
     }
 
     fn verify_flake_file_present(&self) -> Result<(), DockerExecutionError> {

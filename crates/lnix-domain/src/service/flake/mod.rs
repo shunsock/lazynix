@@ -6,7 +6,7 @@
 //! logic lives in the submodules.
 
 mod build_inputs;
-pub mod docker;
+mod docker;
 mod path;
 pub mod pinned;
 mod shell_hook;

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::ParseError;
 
 /// Default container workdir and workspace bind-mount destination.
-pub const DEFAULT_DOCKER_WORKDIR_PATH: &str = "/workspace";
+const DEFAULT_DOCKER_WORKDIR_PATH: &str = "/workspace";
 
 /// Top-level container directories owned by the OS / Nix runtime that
 /// must never be shadowed by the host workspace bind mount.

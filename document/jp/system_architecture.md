@@ -76,7 +76,7 @@ crates/
 `lnix_domain::interface` で宣言されたすべてのトレイトが、ここで実装されます:
 
 - `persistence/` — ファイルシステムアダプタ (`ConfigRepository`、`FlakeWriter`、`FlakeReader`、`EnvFilePresenceChecker`、`ProjectScaffolder`)。すべてのパスは `WorkspacePaths` を起点とし、どのアダプタも暗黙にカレントディレクトリを読みません。
-- `gateway/` — `nix` および `nix-versions` を呼び出すサブプロセスアダプタ。2 つの内部ヘルパー (対話コマンド用の `run_inherit` と、出力を取り込む `run_capture`) に stdio 接続とエラーマッピングを集約しています。`nix-versions` は 7 桁の短縮 SHA を返します。そのため gateway は Devbox v1 resolve API (`nix run nixpkgs#curl`) も呼び出し、pinned-input の `rev` に必要な 40 桁のフル SHA へ展開します。展開前に、短縮 SHA がフル SHA の prefix になっていることも検証します。
+- `gateway/` — `nix`・`nix-versions`・`docker` を呼び出すサブプロセスアダプタ。`SubprocessDockerContainerRunner` は `nix build .#docker` でイメージをビルドし、`docker load` で読み込み、`docker run` でコンテナを起動します。`process.rs` の内部ヘルパー (対話コマンド用の `run_inherit` / `run_inherit_status` と、出力を取り込む `run_capture` / `Captured::from_output`) に stdio 接続とエラーマッピングを集約しています。`nix-versions` は 7 桁の短縮 SHA を返します。そのため gateway は Devbox v1 resolve API (`nix run nixpkgs#curl`) も呼び出し、pinned-input の `rev` に必要な 40 桁のフル SHA へ展開します。展開前に、短縮 SHA がフル SHA の prefix になっていることも検証します。
 
 `lnix-infra` は `lnix init` で使用されるテンプレートも同梱しています。
 

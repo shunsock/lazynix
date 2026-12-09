@@ -5,7 +5,8 @@ mod presenter;
 use std::process;
 
 use clap::Parser;
-use lnix_app::{ApplicationError, Deps, DevShellRuntimeOverride};
+use lnix_app::{ApplicationError, Deps};
+use lnix_domain::DevShellRuntimeOverride;
 
 use cli_parser::{Cli, Commands, RuntimeSelectionArgs};
 use composition::AdapterSet;

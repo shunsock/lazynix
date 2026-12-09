@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::ParseError;
 
 /// Default Docker network mode (`bridge`).
-pub const DEFAULT_DOCKER_NETWORK_MODE: &str = "bridge";
+const DEFAULT_DOCKER_NETWORK_MODE: &str = "bridge";
 
 /// Docker container `--network` value (`bridge`, `none`, `host`, or a
 /// custom Docker network name).

@@ -5,11 +5,12 @@
 //!
 //! - [`run_inherit`] / [`run_inherit_status`] — interactive commands;
 //!   the child owns the terminal and only the exit status comes back.
-//! - [`run_capture`] / [`run_capture_raw`] — capturing commands;
+//! - [`run_capture`] / [`Captured::from_output`] — capturing commands;
 //!   stdout/stderr come back for the caller to interpret.
 
 use std::io;
 use std::process::{Command, ExitStatus, Output, Stdio};
+use std::string::FromUtf8Error;
 
 use lnix_domain::NixError;
 
@@ -31,9 +32,17 @@ pub(crate) fn run_inherit_status(mut command: Command) -> io::Result<ExitStatus>
         .status()
 }
 
-/// Low-level output-capturing runner returning the raw [`Output`].
-pub(crate) fn run_capture_raw(mut command: Command) -> io::Result<Output> {
-    command.output()
+impl Captured {
+    /// Decodes a finished [`Output`] as UTF-8. Callers own the mapping
+    /// of spawn failures, so this only covers the post-spawn step.
+    pub(crate) fn from_output(output: Output) -> Result<Self, FromUtf8Error> {
+        Ok(Self {
+            success: output.status.success(),
+            exit_code: output.status.code(),
+            stdout: String::from_utf8(output.stdout)?,
+            stderr: String::from_utf8(output.stderr)?,
+        })
+    }
 }
 
 /// Runs `command` with inherited stdio and returns its exit code as a
@@ -47,14 +56,9 @@ pub(crate) fn run_inherit(command: Command) -> Result<i32, NixError> {
 ///
 /// A non-zero exit is NOT an error here: capturing callers (eval,
 /// version resolution) interpret failure output themselves.
-pub(crate) fn run_capture(command: Command) -> Result<Captured, NixError> {
-    let output = run_capture_raw(command)?;
-    Ok(Captured {
-        success: output.status.success(),
-        exit_code: output.status.code(),
-        stdout: String::from_utf8(output.stdout)?,
-        stderr: String::from_utf8(output.stderr)?,
-    })
+pub(crate) fn run_capture(mut command: Command) -> Result<Captured, NixError> {
+    let output = command.output()?;
+    Ok(Captured::from_output(output)?)
 }
 
 #[cfg(test)]

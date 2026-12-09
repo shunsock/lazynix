@@ -116,8 +116,8 @@ pub fn resolve_loaded_docker_image_reference(
     docker_load_stdout: &str,
     docker_load_stderr: &str,
 ) -> DockerImageReference {
-    parse_loaded_docker_image_identifier(docker_load_stdout)
-        .or_else(|| parse_loaded_docker_image_identifier(docker_load_stderr))
+    parse_loaded_docker_image_reference(docker_load_stdout)
+        .or_else(|| parse_loaded_docker_image_reference(docker_load_stderr))
         .unwrap_or_else(default_loaded_docker_image_reference)
 }
 
@@ -129,7 +129,7 @@ fn default_loaded_docker_image_reference() -> DockerImageReference {
 
 /// Extracts the loaded image reference or image ID from raw `docker load`
 /// output text when present and valid.
-pub fn parse_loaded_docker_image_identifier(output_text: &str) -> Option<DockerImageReference> {
+fn parse_loaded_docker_image_reference(output_text: &str) -> Option<DockerImageReference> {
     const PREFIXES: &[&str] = &["Loaded image:", "Loaded image ID:", "Loaded image(s):"];
 
     for line in output_text.lines() {
@@ -194,7 +194,7 @@ pub fn classify_docker_info_failure(stderr: &str) -> DockerExecutionError {
 /// host workspace directory onto `container_workdir`, quoting the source
 /// field according to Go's `encoding/csv` rules when it contains `,` or
 /// `"`, and safely supporting `:` in host directory names.
-pub fn format_docker_bind_mount_spec(
+fn format_docker_bind_mount_spec(
     host_workspace_absolute_path: &str,
     container_workdir: &DockerWorkdirPath,
 ) -> Result<String, DockerExecutionError> {
@@ -273,6 +273,9 @@ pub fn build_docker_run_arguments(
             args.extend(command_args.iter().cloned());
         }
         DockerContainerCommandMode::TestSuite => {
+            // NOTE: The entrypoint sources the init script (shellHook) only
+            // when it receives arguments, so a no-op command triggers the
+            // `LAZYNIX_TEST_MODE` test runner without opening a shell.
             args.push("true".to_string());
         }
         DockerContainerCommandMode::SequentialTask(task_commands) => {

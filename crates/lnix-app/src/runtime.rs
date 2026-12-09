@@ -1,7 +1,5 @@
 //! Shared Docker runtime diagnostics and image-preparation helpers for use-cases.
 
-pub use lnix_domain::{DevShellRuntimeOverride, resolve_effective_dev_shell_runtime};
-
 use lnix_domain::{DevShellDefinition, DockerImageReference, diagnose_docker_unmounted_host_paths};
 
 use crate::deps::Deps;

@@ -1,30 +1,29 @@
 //! `lnix run` — run a command inside the dev environment.
 
 use lnix_domain::{
-    ConfigError, DevShellDefinition, DevShellRuntime, DockerContainerConfig, validate_config,
+    ConfigError, DevShellDefinition, DevShellRuntime, DevShellRuntimeOverride,
+    DockerContainerConfig, resolve_effective_dev_shell_runtime, validate_config,
 };
 
 use crate::deps::Deps;
 use crate::error::ApplicationError;
 use crate::event::UseCaseEvent;
 use crate::pipeline;
-use crate::runtime::{
-    DevShellRuntimeOverride, emit_docker_runtime_diagnostics, prepare_docker_image_with_events,
-    resolve_effective_dev_shell_runtime,
-};
+use crate::runtime::{emit_docker_runtime_diagnostics, prepare_docker_image_with_events};
 
 /// Renders `flake.nix` (unless `--no-regen` was passed) and runs
 /// `cmd_args` in either `nix develop` or an isolated Docker container.
 /// Returns the command's exit code.
 ///
 /// When `regenerate == false` (`--no-regen`), `flake.nix` is never
-/// overwritten and pinned versions are not re-resolved, but if
-/// `lazynix.yaml` exists in the workspace its `runtime` and `docker`
-/// isolation settings (`network`, `workdir`, `arch`, `ports`) are still
-/// honoured so `--no-regen` never silently escapes a configured Docker
-/// sandbox. If `lazynix.yaml` has been deleted (Pure Nix escape hatch),
-/// `--no-regen` falls back cleanly to `DevShellRuntime::Nix` and
-/// `DockerContainerConfig::default()`.
+/// overwritten and pinned versions are not re-resolved. `lazynix.yaml`
+/// is still read when present so its `runtime` and `docker` isolation
+/// settings (`network`, `workdir`, `arch`, `ports`) are honoured and
+/// `--no-regen` never silently escapes a configured Docker sandbox; an
+/// unreadable `lazynix.yaml` is therefore an error. Two cases skip the
+/// read and fall back to `DevShellRuntime::Nix` defaults: an explicit
+/// `--nix` override (the yaml cannot change the outcome) and a deleted
+/// `lazynix.yaml` (Pure Nix escape hatch).
 pub fn run(
     d: &Deps,
     update_lock: bool,
@@ -36,19 +35,20 @@ pub fn run(
         return Err(ApplicationError::EmptyRunCommand);
     }
 
-    let (configured_runtime, docker_config, loaded_config) = if regenerate {
+    let definition = if regenerate {
         let loaded = pipeline::load_config(d)?;
         pipeline::write_flake(d, &loaded)?;
-        let configured = loaded.config.dev_shell.runtime;
-        let docker_cfg = loaded.config.dev_shell.effective_docker_config();
-        (configured, docker_cfg, Some(loaded.config))
+        Some(loaded.config)
     } else {
         d.reporter.report(&UseCaseEvent::UsingExistingFlake);
-        load_optional_runtime_config_without_regen(d)?
+        load_definition_without_regen(d, runtime_override)?
     };
 
     pipeline::maybe_update_lock(d, update_lock)?;
 
+    let configured_runtime = definition
+        .as_ref()
+        .map_or_else(DevShellRuntime::default, |config| config.dev_shell.runtime);
     let effective_runtime =
         resolve_effective_dev_shell_runtime(runtime_override, configured_runtime);
 
@@ -60,9 +60,14 @@ pub fn run(
             Ok(d.nix.develop_command(&cmd_args)?)
         }
         DevShellRuntime::Docker => {
-            if let Some(config) = &loaded_config {
+            if let Some(config) = &definition {
                 emit_docker_runtime_diagnostics(d, config);
             }
+            let docker_config = definition
+                .as_ref()
+                .map_or_else(DockerContainerConfig::default, |config| {
+                    config.dev_shell.effective_docker_config()
+                });
             let image = prepare_docker_image_with_events(d)?;
             d.reporter.report(&UseCaseEvent::RunningCommand {
                 argv: cmd_args.clone(),
@@ -73,29 +78,24 @@ pub fn run(
     }
 }
 
-fn load_optional_runtime_config_without_regen(
+/// Reads `lazynix.yaml` for `--no-regen`, returning `None` when the
+/// file is absent or when an explicit `--nix` makes it irrelevant.
+fn load_definition_without_regen(
     d: &Deps,
-) -> Result<
-    (
-        DevShellRuntime,
-        DockerContainerConfig,
-        Option<DevShellDefinition>,
-    ),
-    ApplicationError,
-> {
+    runtime_override: Option<DevShellRuntimeOverride>,
+) -> Result<Option<DevShellDefinition>, ApplicationError> {
+    if runtime_override == Some(DevShellRuntimeOverride::Nix) {
+        return Ok(None);
+    }
     match d.repo.read_config() {
         Ok(config) => {
             for diagnostic in validate_config(&config).map_err(ConfigError::from)? {
                 d.reporter
                     .report(&UseCaseEvent::ConfigDiagnostic(diagnostic.to_string()));
             }
-            let configured_runtime = config.dev_shell.runtime;
-            let docker_config = config.dev_shell.effective_docker_config();
-            Ok((configured_runtime, docker_config, Some(config)))
+            Ok(Some(config))
         }
-        Err(ConfigError::NotFound(_)) => {
-            Ok((DevShellRuntime::Nix, DockerContainerConfig::default(), None))
-        }
+        Err(ConfigError::NotFound(_)) => Ok(None),
         Err(other) => Err(other.into()),
     }
 }
@@ -213,6 +213,37 @@ devShell:
         let code = run(&m.deps(), false, true, None, vec!["false".into()]).unwrap();
 
         assert_eq!(code, 42);
+    }
+
+    #[test]
+    fn no_regen_with_nix_override_skips_unreadable_lazynix_yaml() {
+        let m = Mocks::with_unparseable_config();
+
+        let code = run(
+            &m.deps(),
+            false,
+            false,
+            Some(DevShellRuntimeOverride::Nix),
+            vec!["true".into()],
+        )
+        .unwrap();
+
+        assert_eq!(code, 0);
+        assert_eq!(
+            m.nix.develop_command_args().unwrap(),
+            vec!["true".to_string()]
+        );
+    }
+
+    #[test]
+    fn no_regen_without_override_rejects_unreadable_lazynix_yaml() {
+        let m = Mocks::with_unparseable_config();
+
+        let result = run(&m.deps(), false, false, None, vec!["true".into()]);
+
+        assert!(result.is_err());
+        assert!(m.nix.develop_command_args().is_none());
+        assert!(m.docker_container_runner.executed_command_args().is_none());
     }
 
     #[test]

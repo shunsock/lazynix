@@ -1,14 +1,14 @@
 //! `lnix task` — run a named task defined in `lazynix.yaml`.
 
-use lnix_domain::{DevShellRuntime, TaskName, interpolate_command, validate_config};
+use lnix_domain::{
+    DevShellRuntime, DevShellRuntimeOverride, TaskName, interpolate_command,
+    resolve_effective_dev_shell_runtime, validate_config,
+};
 
 use crate::deps::Deps;
 use crate::error::ApplicationError;
 use crate::event::UseCaseEvent;
-use crate::runtime::{
-    DevShellRuntimeOverride, emit_docker_runtime_diagnostics, prepare_docker_image_with_events,
-    resolve_effective_dev_shell_runtime,
-};
+use crate::runtime::{emit_docker_runtime_diagnostics, prepare_docker_image_with_events};
 
 /// Looks up `task_name`, interpolates `args` into its commands, and
 /// runs them sequentially in `nix develop` or an isolated Docker

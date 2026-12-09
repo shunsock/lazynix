@@ -116,7 +116,7 @@ devShell:
 | `DockerWorkdirPath::try_from` | 絶対パスでない、`..` を含む、または禁止文字を含む | `ParseError::InvalidDockerWorkdirPath(val)` |
 | `DockerNetworkMode::try_from` | ネットワーク名構文違反 | `ParseError::InvalidDockerNetworkMode(val)` |
 | `DockerPortMapping::try_from` | ポートマッピング構文違反・範囲外ポート | `ParseError::InvalidDockerPortMapping(val)` |
-| `diagnose_docker_host_bound_dotenv_paths` | Docker 実行時に `env.dotenv` が `/`, `~/`, `..` 等のワークスペース外を指す | `Diagnostic::DockerHostBoundDotenvPath(path)` (非致命の警告) |
+| `diagnose_docker_unmounted_host_paths` | Docker 実行時に `env.dotenv` または `shellAlias` が `/`, `~/`, `..` 等のワークスペース外を指す | `Diagnostic::DockerUnmountedDotenvPath(path)` / `Diagnostic::DockerUnmountedShellAliasPath(path)` (非致命の警告) |
 
 ---
 

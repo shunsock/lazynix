@@ -1,15 +1,12 @@
 //! `lnix test` — generate the flake and run declared test commands.
 
-use lnix_domain::DevShellRuntime;
+use lnix_domain::{DevShellRuntime, DevShellRuntimeOverride, resolve_effective_dev_shell_runtime};
 
 use crate::deps::Deps;
 use crate::error::ApplicationError;
 use crate::event::UseCaseEvent;
 use crate::pipeline;
-use crate::runtime::{
-    DevShellRuntimeOverride, emit_docker_runtime_diagnostics, prepare_docker_image_with_events,
-    resolve_effective_dev_shell_runtime,
-};
+use crate::runtime::{emit_docker_runtime_diagnostics, prepare_docker_image_with_events};
 
 /// Renders `flake.nix` and runs the test commands in `nix develop` or
 /// an isolated Docker container.

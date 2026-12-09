@@ -28,10 +28,14 @@ pub(crate) fn config_from_yaml(yaml: &str) -> DevShellDefinition {
 
 pub(crate) struct MockRepo {
     config: Option<DevShellDefinition>,
+    unparseable: bool,
 }
 
 impl ConfigRepository for MockRepo {
     fn read_config(&self) -> Result<DevShellDefinition, ConfigError> {
+        if self.unparseable {
+            return Err(ConfigError::Parse("broken yaml".to_string()));
+        }
         self.config
             .clone()
             .ok_or_else(|| ConfigError::NotFound(".".to_string()))
@@ -434,6 +438,12 @@ impl Mocks {
         Self::build(None)
     }
 
+    pub(crate) fn with_unparseable_config() -> Self {
+        let mut mocks = Self::build(None);
+        mocks.repo.unparseable = true;
+        mocks
+    }
+
     pub(crate) fn with_missing_env_files(mut self) -> Self {
         self.env = StubEnvChecker { all_present: false };
         self
@@ -488,7 +498,10 @@ impl Mocks {
 
     fn build(config: Option<DevShellDefinition>) -> Self {
         Self {
-            repo: MockRepo { config },
+            repo: MockRepo {
+                config,
+                unparseable: false,
+            },
             flake_writer: SpyWriter::default(),
             flake_reader: MockFlakeReader::empty(),
             env: StubEnvChecker { all_present: true },

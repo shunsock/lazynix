@@ -38,7 +38,6 @@ pub use service::docker_runtime::{
     DOCKER_FLAKE_PACKAGE_INSTALLABLE, DockerContainerCommandMode, DockerRunInvocationPlan,
     build_docker_run_arguments, classify_docker_daemon_failure,
     classify_docker_image_build_failure, classify_docker_info_failure,
-    format_docker_bind_mount_spec, parse_loaded_docker_image_identifier,
     parse_nix_docker_build_output, resolve_loaded_docker_image_reference,
 };
 pub use service::flake::render_flake;
@@ -48,7 +47,7 @@ pub use service::lint::{
 };
 pub use service::task::interpolate_command;
 pub use values::{
-    CommitSha, DEFAULT_DOCKER_NETWORK_MODE, DEFAULT_DOCKER_WORKDIR_PATH, DockerImageReference,
-    DockerNetworkMode, DockerPortMapping, DockerTargetArch, DockerTargetOs, DockerWorkdirPath,
-    EnvVarName, PackageName, PackageVersion, RegistryUrl, TaskName,
+    CommitSha, DockerImageReference, DockerNetworkMode, DockerPortMapping, DockerTargetArch,
+    DockerTargetOs, DockerWorkdirPath, EnvVarName, PackageName, PackageVersion, RegistryUrl,
+    TaskName,
 };
