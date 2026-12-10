@@ -11,7 +11,7 @@
 //! ("Updated", "Generated", "Initialized") marks its completion; other
 //! forms describe a transient state ("NoPackagesToValidate").
 
-use lnix_domain::{PackageName, PackageVersion, TaskName, ValidationResult};
+use lnix_domain::{DockerImageReference, PackageName, PackageVersion, TaskName, ValidationResult};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum UseCaseEvent {
@@ -27,7 +27,12 @@ pub enum UseCaseEvent {
     UpdatingLock,
     LockUpdated,
     LockUpdateSkipped,
+    PreparingDockerImage,
+    DockerImagePrepared {
+        image_reference: DockerImageReference,
+    },
     EnteringDevelopShell,
+    EnteringDockerDevelopShell,
     RunningCommand {
         argv: Vec<String>,
     },

@@ -50,6 +50,7 @@ jobs:
               - crates/lnix-domain/Cargo.toml
             infra:
               - crates/lnix-infra/src/**/*.rs
+              - crates/lnix-infra/tests/**/*.rs
               - crates/lnix-infra/templates/**
               - crates/lnix-infra/Cargo.toml
             any-crate:

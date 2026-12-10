@@ -10,6 +10,10 @@ use crate::service::flake::pinned::{binding_name, input_name};
 /// Returns non-fatal findings as [`Diagnostic`] values instead of
 /// printing them, so this function stays free of I/O; the caller
 /// decides how to display them.
+///
+/// Runtime-specific diagnostics (such as host-bound paths that will not
+/// be mounted in Docker) live in [`diagnose_docker_unmounted_host_paths`]
+/// so `lnix generate` and `--nix` overrides do not emit false warnings.
 pub fn validate_config(config: &DevShellDefinition) -> Result<Vec<Diagnostic>, ValidationError> {
     if let Some(tasks) = &config.dev_shell.task {
         for (task_name, task_def) in tasks {
@@ -46,6 +50,61 @@ pub fn validate_config(config: &DevShellDefinition) -> Result<Vec<Diagnostic>, V
     }
 
     Ok(diagnostics)
+}
+
+/// Finds `env.dotenv` and `shellAlias` entries that escape the project
+/// workspace (`/` absolute paths, `~` / `$HOME` references, or relative
+/// paths traversing above the workspace root via `..`) and therefore
+/// will not be mounted inside an isolated Docker container.
+pub fn diagnose_docker_unmounted_host_paths(config: &DevShellDefinition) -> Vec<Diagnostic> {
+    let mut diagnostics = Vec::new();
+
+    if let Some(env) = &config.dev_shell.env {
+        for path in &env.dotenv {
+            if path_escapes_project_workspace(path) {
+                diagnostics.push(Diagnostic::DockerUnmountedDotenvPath(path.clone()));
+            }
+        }
+    }
+
+    for path in &config.dev_shell.shell_alias {
+        if path_escapes_project_workspace(path) {
+            diagnostics.push(Diagnostic::DockerUnmountedShellAliasPath(path.clone()));
+        }
+    }
+
+    diagnostics
+}
+
+fn path_escapes_project_workspace(path: &str) -> bool {
+    if path.is_empty() {
+        return false;
+    }
+    if path.starts_with('/')
+        || path == "~"
+        || path.starts_with("~/")
+        || path.starts_with("$HOME")
+        || path.starts_with("${HOME}")
+    {
+        return true;
+    }
+
+    let mut depth: i32 = 0;
+    for segment in path.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                depth -= 1;
+                if depth < 0 {
+                    return true;
+                }
+            }
+            _ => {
+                depth += 1;
+            }
+        }
+    }
+    false
 }
 
 // CONSTRAINT: charset はエラー文言と同じ集合でなければならない。
@@ -232,5 +291,61 @@ mod tests {
         let config = parse(yaml);
         let expected = ValidationError::EmptyTaskCommands("empty-task".to_string());
         assert_rejects(&config, expected);
+    }
+
+    #[test]
+    fn static_validate_config_does_not_emit_docker_only_warnings() {
+        let yaml = r#"
+devShell:
+  runtime: docker
+  package:
+    stable:
+      - name: bash
+  env:
+    dotenv:
+      - ~/.secrets.env
+  shellAlias:
+    - ~/.bash_aliases
+"#;
+        let config = parse(yaml);
+
+        assert_valid(&config);
+    }
+
+    #[test]
+    fn diagnoses_unmounted_dotenv_and_shell_alias_paths_including_lexical_escapes() {
+        let yaml = r#"
+devShell:
+  package:
+    stable:
+      - name: bash
+  env:
+    dotenv:
+      - .env
+      - ./sub/../.env.local
+      - ~/.secrets.env
+      - /etc/app.env
+      - ./..
+      - a/../../outside.env
+  shellAlias:
+    - ./aliases.sh
+    - ~/.bash_aliases
+    - $HOME/.aliases
+    - /etc/aliases.sh
+"#;
+        let config = parse(yaml);
+
+        assert_eq!(
+            diagnose_docker_unmounted_host_paths(&config),
+            vec![
+                Diagnostic::DockerUnmountedDotenvPath("~/.secrets.env".to_string()),
+                Diagnostic::DockerUnmountedDotenvPath("/etc/app.env".to_string()),
+                Diagnostic::DockerUnmountedDotenvPath("./..".to_string()),
+                Diagnostic::DockerUnmountedDotenvPath("a/../../outside.env".to_string()),
+                Diagnostic::DockerUnmountedShellAliasPath("~/.bash_aliases".to_string()),
+                Diagnostic::DockerUnmountedShellAliasPath("$HOME/.aliases".to_string()),
+                Diagnostic::DockerUnmountedShellAliasPath("/etc/aliases.sh".to_string()),
+            ]
+        );
     }
 }

@@ -44,7 +44,7 @@ The binary itself contains no business logic. `main.rs` parses arguments, constr
 **Crate:** `lnix-app` (library)
 **Responsibility:** orchestrate use-cases against domain ports.
 
-Each subcommand maps to a function under `usecase/` shaped as `fn(&Deps, ...) -> Result<i32, ApplicationError>`. `Deps` is a borrowed bundle of every port a use-case may touch: `ConfigRepository`, `FlakeWriter`, `FlakeReader`, `EnvFilePresenceChecker`, `ProjectScaffolder`, `NixRunner`, `NixEvaluator`, `VersionResolver`, and `ReporterPort`.
+Each subcommand maps to a function under `usecase/` shaped as `fn(&Deps, ...) -> Result<i32, ApplicationError>`. `Deps` is a borrowed bundle of every port a use-case may touch: `ConfigRepository`, `FlakeWriter`, `FlakeReader`, `EnvFilePresenceChecker`, `ProjectScaffolder`, `NixRunner`, `DockerContainerRunner`, `NixEvaluator`, `VersionResolver`, and `ReporterPort`.
 
 Use-cases never assemble UI copy. They emit progress as `UseCaseEvent` values — the semantic vocabulary defined in `lnix-app` — through `ReporterPort`, and the `TerminalPresenter` in the `lnix` binary maps those events to wording and layout. JSON output, a TUI, `--quiet`, and i18n are therefore presenter swaps rather than use-case rewrites.
 
@@ -63,10 +63,10 @@ Errors compose on the railway: every step returns a `Result`, and focused domain
 
 Four sub-modules divide the domain:
 
-- `definition/` — the configuration AST: `DevShellDefinition`, `DevShell`, `Package`, `PackageEntry`, `PinnedPackageEntry`, `Env`, `EnvVar`, `TaskDef`, `Settings`. Also `validate_config`, which produces `Diagnostic` values for non-fatal findings and returns `ValidationError` for hard failures.
-- `values/` — value objects that validate their invariants at construction: `PackageName`, `PackageVersion`, `TaskName`, `EnvVarName`, `RegistryUrl`. These make illegal values unrepresentable in downstream code and double as the shell-injection defence for anything that flows into a generated Nix expression or a spawned subprocess.
-- `service/` — pure domain services: `flake::render_flake` (turns a `DevShellDefinition` into a `flake.nix` string), `lint::*` (classifies raw `nix eval` errors and formats validation reports), `task::interpolate_command` (substitutes CLI arguments into task templates).
-- `interface/` — the ports. Traits live under `interface::persistence` (`ConfigRepository`, `FlakeWriter`, `FlakeReader`, `EnvFilePresenceChecker`, `ProjectScaffolder`) and `interface::gateway` (`NixRunner`, `NixEvaluator`, `VersionResolver`). The presentation port (`ReporterPort`) is not domain vocabulary, so it lives in `lnix-app`.
+- `definition/` — the configuration AST: `DevShellDefinition`, `DevShell`, `DevShellRuntime`, `DockerContainerConfig`, `Package`, `PackageEntry`, `PinnedPackageEntry`, `Env`, `EnvVar`, `TaskDef`, `Settings`. Also `validate_config`, which produces `Diagnostic` values for non-fatal findings and returns `ValidationError` for hard failures (plus `diagnose_docker_unmounted_host_paths` for Docker bind-mount boundary warnings).
+- `values/` — value objects that validate their invariants at construction: `PackageName`, `PackageVersion`, `TaskName`, `EnvVarName`, `RegistryUrl`, `CommitSha`, `DockerTargetArch`, `DockerTargetOs`, `DockerWorkdirPath`, `DockerNetworkMode`, `DockerPortMapping`, `DockerImageReference`. These make illegal values unrepresentable in downstream code and double as the shell-injection defence for anything that flows into a generated Nix expression or a spawned subprocess.
+- `service/` — pure domain services: `flake::render_flake` (turns a `DevShellDefinition` into a `flake.nix` string containing both `devShells.default` and `packages.docker`), `docker_runtime::*` (cache-tag derivation, `docker load` output parsing, error classification, and `docker run` argument assembly), `lint::*` (classifies raw `nix eval` errors and formats validation reports), `task::interpolate_command` (substitutes CLI arguments into task templates).
+- `interface/` — the ports. Traits live under `interface::persistence` (`ConfigRepository`, `FlakeWriter`, `FlakeReader`, `EnvFilePresenceChecker`, `ProjectScaffolder`) and `interface::gateway` (`NixRunner`, `DockerContainerRunner`, `NixEvaluator`, `VersionResolver`). The presentation port (`ReporterPort`) is not domain vocabulary, so it lives in `lnix-app`.
 
 ### lnix-infra
 
@@ -76,7 +76,7 @@ Four sub-modules divide the domain:
 Every trait declared in `lnix_domain::interface` gets an implementation here:
 
 - `persistence/` — filesystem adapters (`ConfigRepository`, `FlakeWriter`, `EnvFilePresenceChecker`, `ProjectScaffolder`). All paths are anchored to `WorkspacePaths` so no adapter reads the current working directory implicitly.
-- `gateway/` — subprocess adapters that call `nix` and `nix-versions`. Two private helpers (`run_inherit` for interactive commands, `run_capture` for evaluated output) keep stdio connections and error mapping in one place. `nix-versions` returns a 7-digit short commit SHA, so the gateway also calls the Devbox v1 resolve API (`nix run nixpkgs#curl`) to expand it into the 40-digit full SHA a pinned-input `rev` requires, verifying the short SHA is a prefix of the resolved full SHA before returning.
+- `gateway/` — subprocess adapters that call `nix`, `nix-versions`, and `docker`. `SubprocessDockerContainerRunner` builds the image with `nix build .#docker`, loads it with `docker load`, and starts the container with `docker run`. Private helpers in `process.rs` (`run_inherit` / `run_inherit_status` for interactive commands, `run_capture` / `Captured::from_output` for captured output) keep stdio connections and error mapping in one place. `nix-versions` returns a 7-digit short commit SHA, so the gateway also calls the Devbox v1 resolve API (`nix run nixpkgs#curl`) to expand it into the 40-digit full SHA a pinned-input `rev` requires, verifying the short SHA is a prefix of the resolved full SHA before returning.
 
 `lnix-infra` also bundles the templates used by `lnix init`.
 
@@ -102,7 +102,9 @@ Because ports are traits, use-case tests substitute mocks by constructing `Deps`
 ```
 DevShellDefinition
   └── DevShell
-        ├── allowUnfree:  bool                     (default: true)
+        ├── allowUnfree:  bool                        (default: true)
+        ├── runtime:      DevShellRuntime             (default: nix; nix | docker)
+        ├── docker:       Option<DockerContainerConfig> # { os, arch?, workdir, network, ports }
         ├── package: Package
         │     ├── stable:   Vec<PackageEntry>              # { name: PackageName }
         │     ├── unstable: Vec<PackageEntry>              # { name: PackageName }

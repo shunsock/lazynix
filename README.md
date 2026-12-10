@@ -174,10 +174,10 @@ described below.
 | `init` | Create `lazynix.yaml` and `flake.nix` from templates | `--force` (`-f`) — overwrite existing files |
 | `update` | Update `flake.lock` without entering a shell | — |
 | `generate` | Regenerate `flake.nix` from `lazynix.yaml` without entering the shell | — |
-| `develop` | Generate `flake.nix` and enter `nix develop` | `--update` — update `flake.lock` first |
-| `run [--] <command>...` | Run a single command inside the dev environment | `--update`, `--no-regen` (skip regenerating `flake.nix`) |
-| `test` | Run test commands defined under `devShell.test:` | `--update` |
-| `task <name> [args...]` | Run a named task from `devShell.task:`; trailing args expand into `{{.CLI_ARGS}}` | — |
+| `develop` | Generate `flake.nix` and enter development shell | `--update` (update `flake.lock` first), `--docker`, `--nix` |
+| `run [--] <command>...` | Run a single command inside the dev environment | `--update`, `--no-regen` (skip regenerating `flake.nix`), `--docker`, `--nix` |
+| `test` | Run test commands defined under `devShell.test:` | `--update`, `--docker`, `--nix` |
+| `task <name> [args...]` | Run a named task from `devShell.task:`; trailing args expand into `{{.CLI_ARGS}}` | `--docker`, `--nix` |
 | `lint` | Validate every declared package (stable + unstable + pinned) via `nix eval`, and verify pinned versions can still be resolved | `--verbose` (`-v`), `--arch <target>` |
 | `search <package>` | Look up available versions via `nix-versions` | `--version <semver>` (`-v`), `--json` (`-j`), `--one` (`-1`) |
 
@@ -355,6 +355,52 @@ lnix task fmt
 lnix task review tests/test_api.py::test_auth   # expands into {{.CLI_ARGS}}
 lnix test
 ```
+
+### 🐳 Docker Isolation
+
+Every generated `flake.nix` includes both `devShells.default` (Nix native)
+and `packages.docker` (an OCI/Docker image built with
+`dockerTools.buildLayeredImage` bundling your declared packages and
+shell hook). You can isolate execution inside a Docker container either
+per command with `--docker` or by setting `devShell.runtime: docker` in
+`lazynix.yaml`.
+
+```yaml
+devShell:
+  allowUnfree: true
+  runtime: docker          # "nix" (default) or "docker"
+  docker:
+    os: linux              # currently "linux" only
+    arch: x86_64           # optional: "x86_64" ("amd64") or "aarch64" ("arm64")
+    workdir: /workspace    # container workdir and workspace mount point
+    network: bridge        # e.g. "none" for full network isolation
+    ports:
+      - "127.0.0.1:8080:8080"
+  package:
+    stable:
+      - name: python312
+      - name: uv
+```
+
+Switch runtimes on the fly with CLI flags (CLI flags take precedence over
+`lazynix.yaml`):
+
+```bash
+lnix develop --docker          # enter an isolated Docker DevShell
+lnix run --docker -- pytest    # run a command inside the container
+lnix test --docker             # run declared tests inside the container
+lnix develop --nix             # override `runtime: docker` back to native Nix
+```
+
+> **Notes:**
+> - **macOS / Darwin:** Building Linux container images via Nix on macOS
+>   requires a configured Nix Linux builder (such as OrbStack, Determinate
+>   Nix, or `nix.linux-builder`).
+> - **`mkShell` `setupHook`s:** `dockerTools.buildLayeredImage` merges
+>   package trees via `symlinkJoin` rather than running Nix `stdenv`
+>   build-time `setupHook`s (e.g. automatic `PKG_CONFIG_PATH` or
+>   `python3Packages.*` `PYTHONPATH` population); export such variables
+>   explicitly via `devShell.env.envvar` or `shellHook` when needed.
 
 ## Design Philosophy
 

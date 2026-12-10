@@ -27,6 +27,42 @@
           inherit system;
           config.allowUnfree = true;
         };
+        lazynixShellHookScript = ''
+            echo Python $(python --version) ready!
+            echo Go $(go version) ready!
+        '';
+        lazynixDockerTargetSystem = builtins.replaceStrings [ "darwin" ] [ "linux" ] system;
+        lazynixDockerStablePackages =
+          if lazynixDockerTargetSystem == system then stablePackages
+          else import nixpkgs {
+            system = lazynixDockerTargetSystem;
+            config.allowUnfree = true;
+          };
+        lazynixDockerUnstablePackages =
+          if lazynixDockerTargetSystem == system then unstablePackages
+          else import nixpkgs-unstable {
+            system = lazynixDockerTargetSystem;
+            config.allowUnfree = true;
+          };
+        lazynixDockerPinnedPkgs-go-1-21-13 =
+          if lazynixDockerTargetSystem == system then pinnedPkgs-go-1-21-13
+          else import nixpkgs--go--1-21-13 {
+            system = lazynixDockerTargetSystem;
+            config.allowUnfree = true;
+          };
+        lazynixDockerInitScript = lazynixDockerStablePackages.writeText "lazynix-docker-init.sh" lazynixShellHookScript;
+        lazynixDockerEntrypoint = lazynixDockerStablePackages.writeShellScriptBin "lazynix-docker-entrypoint" ''
+          if [ "$#" -eq 0 ]; then
+            exec ${lazynixDockerStablePackages.bashInteractive}/bin/bash --rcfile ${lazynixDockerInitScript} -i
+          else
+            lazynix_docker_saved_args=("$@")
+            set --
+            source ${lazynixDockerInitScript}
+            set -- "''${lazynix_docker_saved_args[@]}"
+            unset lazynix_docker_saved_args
+            exec "$@"
+          fi
+        '';
       in
       {
         devShells.default = stablePackages.mkShell {
@@ -38,10 +74,44 @@
             pinnedPkgs-go-1-21-13.go_1_21
           ];
 
-          shellHook = ''
-            echo Python $(python --version) ready!
-            echo Go $(go version) ready!
+          shellHook = lazynixShellHookScript;
+        };
+
+        packages.docker = lazynixDockerStablePackages.dockerTools.buildLayeredImage {
+          name = "lazynix-docker-devshell";
+          tag = "latest";
+          contents = [
+            # Pinned packages
+            lazynixDockerPinnedPkgs-go-1-21-13.go_1_21
+            # Stable packages
+            lazynixDockerStablePackages.python312
+            lazynixDockerStablePackages.uv
+            # Base runtime packages for isolated Docker DevShell
+            lazynixDockerStablePackages.bashInteractive
+            lazynixDockerStablePackages.coreutils
+            lazynixDockerStablePackages.gnugrep
+            lazynixDockerStablePackages.dockerTools.binSh
+            lazynixDockerStablePackages.dockerTools.usrBinEnv
+            lazynixDockerStablePackages.dockerTools.caCertificates
+            lazynixDockerStablePackages.dockerTools.fakeNss
+            lazynixDockerEntrypoint
+          ];
+          extraCommands = ''
+            mkdir -p -m 1777 tmp
+            mkdir -p -m 0700 root
           '';
+          config = {
+            Entrypoint = [ "${lazynixDockerEntrypoint}/bin/lazynix-docker-entrypoint" ];
+            WorkingDir = "/workspace";
+            Env = [
+              "HOME=/root"
+              "LANG=C.UTF-8"
+              "NIX_SSL_CERT_FILE=${lazynixDockerStablePackages.cacert}/etc/ssl/certs/ca-bundle.crt"
+              "PATH=/bin:/sbin:/usr/bin:/usr/sbin"
+              "SSL_CERT_FILE=${lazynixDockerStablePackages.cacert}/etc/ssl/certs/ca-bundle.crt"
+              "TERM=xterm-256color"
+            ];
+          };
         };
       }
     );

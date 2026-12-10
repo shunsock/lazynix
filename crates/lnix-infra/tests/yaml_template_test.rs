@@ -4,9 +4,12 @@
 //! concern (template *content* correctness) is independent of the scaffolder
 //! (which owns *how* the file is written).
 
-use lnix_domain::PinnedPackageEntry;
+use lnix_domain::{
+    DevShellDefinition, DockerContainerConfig, DockerTargetArch, PinnedPackageEntry, render_flake,
+};
 
 const YAML_TEMPLATE: &str = include_str!("../templates/lazynix.yaml.template");
+const FLAKE_INIT_TEMPLATE: &str = include_str!("../templates/flake.nix.init.template");
 
 fn extract_pinned_example_yaml() -> String {
     let (_, after) = YAML_TEMPLATE
@@ -80,4 +83,33 @@ fn yaml_template_documents_task_usage() {
         YAML_TEMPLATE.contains("lnix task"),
         "template must explain that task entries are invoked via `lnix task <name>`"
     );
+}
+
+#[test]
+fn yaml_template_documents_valid_docker_configuration() {
+    let (_, after_header) = YAML_TEMPLATE
+        .split_once("  # docker:\n")
+        .expect("template must contain commented `docker:` block");
+    let docker_yaml = after_header
+        .lines()
+        .map_while(|line| line.strip_prefix("  #   "))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let parsed: DockerContainerConfig =
+        serde_yaml::from_str(&docker_yaml).expect("commented docker example must parse");
+
+    assert_eq!(parsed.arch, Some(DockerTargetArch::X86_64));
+    assert_eq!(parsed.workdir.as_str(), "/workspace");
+    assert_eq!(parsed.network.as_str(), "bridge");
+    assert_eq!(parsed.ports.len(), 1);
+}
+
+#[test]
+fn flake_init_template_matches_rendered_yaml_template() {
+    let config: DevShellDefinition =
+        serde_yaml::from_str(YAML_TEMPLATE).expect("lazynix.yaml.template must parse");
+    let rendered = render_flake(&config, None);
+
+    assert_eq!(FLAKE_INIT_TEMPLATE, rendered);
 }

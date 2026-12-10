@@ -5,6 +5,7 @@
 //! Cross-field constraints are checked by [`validate_config`].
 
 mod dev_shell;
+mod docker;
 mod env;
 mod package;
 mod settings;
@@ -12,8 +13,12 @@ mod task;
 mod validate;
 
 pub use dev_shell::{DevShell, DevShellDefinition};
+pub use docker::{
+    DevShellRuntime, DevShellRuntimeOverride, DockerContainerConfig,
+    resolve_effective_dev_shell_runtime,
+};
 pub use env::{Env, EnvVar};
 pub use package::{Package, PackageEntry, PinnedPackageEntry};
 pub use settings::Settings;
 pub use task::TaskDef;
-pub use validate::validate_config;
+pub use validate::{diagnose_docker_unmounted_host_paths, validate_config};

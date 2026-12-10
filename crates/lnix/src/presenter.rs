@@ -54,9 +54,19 @@ fn render_event(event: &UseCaseEvent) -> Vec<String> {
         UseCaseEvent::LockUpdateSkipped => {
             vec!["Skipping flake.lock update (use --update to update)".to_string()]
         }
+        UseCaseEvent::PreparingDockerImage => {
+            vec!["Building and preparing Docker DevShell image (.#docker)...".to_string()]
+        }
+        UseCaseEvent::DockerImagePrepared { image_reference } => {
+            vec![format!("✓ Docker DevShell image ready ({image_reference})")]
+        }
         UseCaseEvent::EnteringDevelopShell => {
             vec![String::new(), "Entering nix develop shell...".to_string()]
         }
+        UseCaseEvent::EnteringDockerDevelopShell => vec![
+            String::new(),
+            "Entering isolated Docker DevShell container...".to_string(),
+        ],
         UseCaseEvent::RunningCommand { argv } => vec![
             String::new(),
             format!("Running command: {}", argv.join(" ")),
@@ -342,6 +352,27 @@ mod tests {
         assert_eq!(
             render_event(&UseCaseEvent::EnteringTestRun),
             vec![String::new(), "Running tests...".to_string()]
+        );
+    }
+
+    #[test]
+    fn renders_docker_image_lifecycle_and_shell_entry_events() {
+        assert_eq!(
+            render_event(&UseCaseEvent::PreparingDockerImage),
+            vec!["Building and preparing Docker DevShell image (.#docker)...".to_string()]
+        );
+        assert_eq!(
+            render_event(&UseCaseEvent::DockerImagePrepared {
+                image_reference: "lazynix-docker-devshell:abc123".parse().unwrap(),
+            }),
+            vec!["✓ Docker DevShell image ready (lazynix-docker-devshell:abc123)".to_string()]
+        );
+        assert_eq!(
+            render_event(&UseCaseEvent::EnteringDockerDevelopShell),
+            vec![
+                String::new(),
+                "Entering isolated Docker DevShell container...".to_string(),
+            ]
         );
     }
 }

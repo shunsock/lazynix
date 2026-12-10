@@ -75,6 +75,16 @@ fi"#,
     )
 }
 
+/// Shared `let`-binding name referenced by both `devShells.default`
+/// (`shellHook`) and the Docker image's init script.
+pub(super) const SHARED_SHELL_HOOK_SCRIPT_BINDING: &str = "lazynixShellHookScript";
+
+/// Renders the `let` binding `lazynixShellHookScript = '' ... '';`.
+pub(super) fn render_shared_shell_hook_let_binding(config: &DevShellDefinition) -> String {
+    let body = compose_shell_hook(config);
+    format!("        {SHARED_SHELL_HOOK_SCRIPT_BINDING} = ''\n{body}\n        '';")
+}
+
 /// Assembles the full `shellHook` body in fragment order.
 pub(super) fn compose_shell_hook(config: &DevShellDefinition) -> String {
     let dev_shell = &config.dev_shell;

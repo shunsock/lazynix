@@ -41,6 +41,36 @@ pub enum ParseError {
         "Invalid commit SHA: '{0}'. Expected a full 40-character lowercase hex SHA (e.g., '5ed62751abf1dac19bf39d6ff8c07c8c37e81e0e')"
     )]
     InvalidCommitSha(String),
+
+    #[error(
+        "Invalid Docker target architecture: '{0}'. Supported architectures: 'x86_64' ('amd64'), 'aarch64' ('arm64')"
+    )]
+    InvalidDockerTargetArch(String),
+
+    #[error(
+        "Unsupported Docker target OS: '{0}'. Docker DevShell images currently support only 'linux'"
+    )]
+    UnsupportedDockerTargetOs(String),
+
+    #[error(
+        "Invalid Docker workdir path: '{0}'. Workdir must be a normalized absolute path (e.g. '/workspace'), contain only ASCII alphanumerics, '/', '_', '-', '.', and must not target '/' or reserved container directories ('/nix', '/bin', '/sbin', '/usr', '/etc', '/proc', '/sys', '/dev', '/tmp', '/root', '/var', '/lib', '/lib64', '/run')"
+    )]
+    InvalidDockerWorkdirPath(String),
+
+    #[error(
+        "Invalid Docker network mode: '{0}'. Network names must start with an ASCII alphanumeric character and contain only ASCII alphanumerics, '_', '.', or '-'"
+    )]
+    InvalidDockerNetworkMode(String),
+
+    #[error(
+        "Invalid Docker port mapping: '{0}'. Expected '[HOST_IP:]HOST_PORT:CONTAINER_PORT[/tcp|/udp]' with ports in 1..=65535"
+    )]
+    InvalidDockerPortMapping(String),
+
+    #[error(
+        "Invalid Docker image reference: '{0}'. Expected a non-empty image reference or ID without whitespace or a leading '-'"
+    )]
+    InvalidDockerImageReference(String),
 }
 
 /// Raised by [`crate::validate_config`] for constraints that span
@@ -87,7 +117,8 @@ pub struct PinnedNameCollision {
     pub encoded: String,
 }
 
-/// Non-fatal finding from [`crate::validate_config`].
+/// Non-fatal finding from [`crate::validate_config`] or runtime-specific
+/// diagnostic checks.
 ///
 /// Diagnostics are returned as values so the domain stays free of I/O;
 /// the caller decides how (and whether) to display them.
@@ -95,12 +126,26 @@ pub struct PinnedNameCollision {
 pub enum Diagnostic {
     /// The config declares no packages at all.
     NoPackages,
+    /// A dotenv entry escapes the project workspace and will not be
+    /// mounted inside an isolated Docker container.
+    DockerUnmountedDotenvPath(String),
+    /// A shellAlias entry escapes the project workspace and will not be
+    /// mounted inside an isolated Docker container.
+    DockerUnmountedShellAliasPath(String),
 }
 
 impl std::fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Diagnostic::NoPackages => write!(f, "No packages specified in lazynix.yaml"),
+            Diagnostic::DockerUnmountedDotenvPath(path) => write!(
+                f,
+                "Dotenv path '{path}' points outside the project workspace and will not be mounted inside the Docker container"
+            ),
+            Diagnostic::DockerUnmountedShellAliasPath(path) => write!(
+                f,
+                "Shell alias path '{path}' points outside the project workspace and will not be mounted inside the Docker container"
+            ),
         }
     }
 }
@@ -163,4 +208,80 @@ pub enum NixError {
         /// Why resolution failed (stderr or parse detail).
         message: String,
     },
+}
+
+/// Captured exit status and stderr from a failed `nix build .#docker` run.
+///
+/// Boxed inside [`DockerExecutionError`] so the error enum stays small
+/// enough to satisfy clippy's `result_large_err` threshold.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DockerImageBuildFailureDetail {
+    pub exit_code: Option<i32>,
+    pub stderr: String,
+}
+
+/// Failures building, loading, or running the Docker DevShell container,
+/// raised through [`crate::interface::gateway::DockerContainerRunner`].
+#[derive(Error, Debug)]
+pub enum DockerExecutionError {
+    #[error("flake.nix not found at '{0}'. Run 'lnix generate' or 'lnix develop' first")]
+    FlakeFileNotFound(String),
+
+    #[error(
+        "Docker CLI ('docker') was not found in PATH. Install Docker Desktop, OrbStack, or docker-ce to use the Docker runtime"
+    )]
+    DockerCliNotFound,
+
+    #[error(
+        "Docker daemon does not appear to be running: {0}. Start Docker Desktop, OrbStack, or dockerd and try again"
+    )]
+    DockerDaemonNotRunning(String),
+
+    #[error(
+        "Failed to access Docker daemon: {0}. Check socket permissions (e.g. 'docker' group) and DOCKER_HOST / context configuration"
+    )]
+    DockerDaemonAccessFailed(String),
+
+    #[error(
+        "Building a Linux Docker image on macOS requires a Nix Linux builder (e.g., OrbStack, Determinate Nix, or nix-darwin 'nix.linux-builder'): {0}"
+    )]
+    LinuxBuilderRequiredForDarwin(String),
+
+    #[error(
+        "Failed to build Docker DevShell image via 'nix build .#docker' (exit: {exit_code:?}): {stderr}",
+        exit_code = .0.exit_code,
+        stderr = .0.stderr
+    )]
+    DockerImageBuildFailed(Box<DockerImageBuildFailureDetail>),
+
+    #[error(
+        "Unexpected output from 'nix build .#docker': '{0}'. Expected a '/nix/store/<32-char-hash>-...' path"
+    )]
+    InvalidNixStoreOutputPath(String),
+
+    #[error("Failed to load built Docker image tarball into Docker: {0}")]
+    DockerImageLoadFailed(String),
+
+    #[error("Failed to tag loaded Docker image for cache reuse: {0}")]
+    DockerImageTagFailed(String),
+
+    #[error("Failed to resolve project workspace directory for Docker bind mount: {0}")]
+    WorkspaceResolutionFailed(std::io::Error),
+
+    #[error(
+        "Project workspace path '{0}' cannot be safely bind-mounted into Docker (must be valid UTF-8 without newline or NUL characters)"
+    )]
+    InvalidWorkspaceMountPath(String),
+
+    #[error("Failed to execute subprocess for Docker runtime: {0}")]
+    SubprocessSpawnFailed(#[from] std::io::Error),
+
+    #[error("Docker container exited with status {0}")]
+    ContainerNonZeroExit(i32),
+
+    #[error("Docker container process terminated without an exit code")]
+    ContainerExitedWithoutStatus,
+
+    #[error("Failed to convert subprocess output to UTF-8: {0}")]
+    InvalidSubprocessUtf8(#[from] std::string::FromUtf8Error),
 }

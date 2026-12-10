@@ -1,5 +1,20 @@
 devShell:
   allowUnfree: true
+  # Optional: Default execution runtime ("nix" or "docker").
+  # Can also be switched per invocation with `--docker` or `--nix`.
+  # runtime: nix
+
+  # Optional: Isolated Docker container configuration (used when runtime is
+  # "docker" or `--docker` is passed on the CLI).
+  # Remove the comment marks (#) below to customize:
+  # docker:
+  #   os: linux
+  #   arch: x86_64
+  #   workdir: /workspace
+  #   network: bridge
+  #   ports:
+  #     - "127.0.0.1:8080:8080"
+
   package:
     stable:
       - name: hello

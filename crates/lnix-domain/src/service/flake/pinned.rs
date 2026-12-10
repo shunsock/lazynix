@@ -27,7 +27,7 @@ pub const PINNED_BINDING_PREFIX: &str = "pinnedPkgs-";
 /// nixpkgs commit (`github:NixOS/nixpkgs/<commit>`).
 pub const PINNED_URL_COMMIT_PREFIX: &str = "github:NixOS/nixpkgs/";
 
-fn replace_dots_with_hyphens(version: &str) -> String {
+pub(super) fn replace_dots_with_hyphens(version: &str) -> String {
     version.replace('.', "-")
 }
 

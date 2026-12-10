@@ -1,0 +1,18 @@
+devShell:
+  allowUnfree: true
+  runtime: docker
+  docker:
+    os: linux
+    arch: x86_64
+    workdir: /workspace
+    network: bridge
+    ports:
+      - "127.0.0.1:8080:8080"
+  package:
+    stable:
+      - name: python312
+      - name: uv
+    unstable: []
+    pinned: []
+  shellHook:
+    - "echo Isolated DevShell ready on $(uname -s)/$(uname -m)"

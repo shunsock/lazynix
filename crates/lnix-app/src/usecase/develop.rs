@@ -1,19 +1,41 @@
 //! `lnix develop` — generate the flake and enter the dev shell.
 
+use lnix_domain::{DevShellRuntime, DevShellRuntimeOverride, resolve_effective_dev_shell_runtime};
+
 use crate::deps::Deps;
 use crate::error::ApplicationError;
 use crate::event::UseCaseEvent;
 use crate::pipeline;
+use crate::runtime::{emit_docker_runtime_diagnostics, prepare_docker_image_with_events};
 
-/// Renders `flake.nix`, optionally updates the lock, and enters
-/// `nix develop`. Returns the process exit code.
-pub fn develop(d: &Deps, update_lock: bool) -> Result<i32, ApplicationError> {
+/// Renders `flake.nix`, optionally updates the lock, and enters either
+/// `nix develop` or an isolated Docker DevShell container.
+pub fn develop(
+    d: &Deps,
+    update_lock: bool,
+    runtime_override: Option<DevShellRuntimeOverride>,
+) -> Result<i32, ApplicationError> {
     let loaded = pipeline::load_config(d)?;
     pipeline::write_flake(d, &loaded)?;
     pipeline::maybe_update_lock(d, update_lock)?;
 
-    d.reporter.report(&UseCaseEvent::EnteringDevelopShell);
-    d.nix.develop()?;
+    let effective_runtime =
+        resolve_effective_dev_shell_runtime(runtime_override, loaded.config.dev_shell.runtime);
+
+    match effective_runtime {
+        DevShellRuntime::Nix => {
+            d.reporter.report(&UseCaseEvent::EnteringDevelopShell);
+            d.nix.develop()?;
+        }
+        DevShellRuntime::Docker => {
+            emit_docker_runtime_diagnostics(d, &loaded.config);
+            let image = prepare_docker_image_with_events(d)?;
+            let docker_config = loaded.config.dev_shell.effective_docker_config();
+            d.reporter.report(&UseCaseEvent::EnteringDockerDevelopShell);
+            d.docker_container_runner
+                .enter_interactive_shell(&image, &docker_config)?;
+        }
+    }
     Ok(0)
 }
 
@@ -21,19 +43,20 @@ pub fn develop(d: &Deps, update_lock: bool) -> Result<i32, ApplicationError> {
 mod tests {
     use super::*;
     use crate::mocks::*;
-    use lnix_domain::ConfigError;
+    use lnix_domain::{ConfigError, DockerExecutionError};
 
     #[test]
-    fn writes_flake_and_enters_shell() {
+    fn writes_flake_and_enters_nix_shell_by_default() {
         let m = Mocks::with_config(config_from_yaml(
             "devShell:\n  package:\n    stable:\n      - name: bash\n",
         ));
 
-        let code = develop(&m.deps(), false).unwrap();
+        let code = develop(&m.deps(), false, None).unwrap();
 
         assert_eq!(code, 0);
         assert!(m.flake_writer.written().unwrap().contains("bash"));
         assert_eq!(m.nix.develop_calls(), 1);
+        assert_eq!(m.docker_container_runner.enter_shell_calls(), 0);
         assert!(
             m.reporter
                 .events()
@@ -54,7 +77,7 @@ mod tests {
             "devShell:\n  package:\n    stable:\n      - name: bash\n",
         ));
 
-        let code = develop(&m.deps(), true).unwrap();
+        let code = develop(&m.deps(), true, None).unwrap();
 
         assert_eq!(code, 0);
         assert_eq!(m.nix.flake_update_calls(), 1);
@@ -70,7 +93,7 @@ mod tests {
     fn missing_config_short_circuits_before_any_side_effect() {
         let m = Mocks::with_missing_config();
 
-        let result = develop(&m.deps(), false);
+        let result = develop(&m.deps(), false, None);
 
         assert!(matches!(
             result,
@@ -87,7 +110,7 @@ mod tests {
         ))
         .with_missing_env_files();
 
-        let result = develop(&m.deps(), false);
+        let result = develop(&m.deps(), false, None);
 
         assert!(matches!(
             result,
@@ -102,7 +125,7 @@ mod tests {
             "devShell:\n  package:\n    stable:\n      - name: bash\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
         ));
 
-        develop(&m.deps(), false).unwrap();
+        develop(&m.deps(), false, None).unwrap();
 
         let written = m
             .flake_writer
@@ -116,11 +139,97 @@ mod tests {
     fn emits_config_diagnostic_for_empty_package_list() {
         let m = Mocks::with_config(config_from_yaml("devShell:\n  package:\n    stable: []\n"));
 
-        develop(&m.deps(), false).unwrap();
+        develop(&m.deps(), false, None).unwrap();
 
         assert!(m.reporter.events().iter().any(|e| matches!(
             e,
             UseCaseEvent::ConfigDiagnostic(msg) if msg.contains("packages specified")
         )));
+    }
+
+    #[test]
+    fn enters_docker_shell_when_yaml_runtime_is_docker() {
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  runtime: docker\n  docker:\n    workdir: /app\n  package:\n    stable:\n      - name: bash\n",
+        ));
+
+        let code = develop(&m.deps(), false, None).unwrap();
+
+        assert_eq!(code, 0);
+        assert_eq!(m.nix.develop_calls(), 0);
+        assert_eq!(m.docker_container_runner.prepare_calls(), 1);
+        assert_eq!(m.docker_container_runner.enter_shell_calls(), 1);
+        assert_eq!(
+            m.docker_container_runner
+                .last_docker_config()
+                .unwrap()
+                .workdir
+                .as_str(),
+            "/app"
+        );
+        assert!(
+            m.reporter
+                .events()
+                .iter()
+                .any(|e| matches!(e, UseCaseEvent::EnteringDockerDevelopShell))
+        );
+    }
+
+    #[test]
+    fn cli_docker_override_switches_nix_config_into_docker_and_emits_unmounted_diagnostics() {
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  runtime: nix\n  package:\n    stable:\n      - name: bash\n  env:\n    dotenv:\n      - /etc/host.env\n  shellAlias:\n    - ~/.bash_aliases\n",
+        ));
+
+        let code = develop(&m.deps(), false, Some(DevShellRuntimeOverride::Docker)).unwrap();
+
+        assert_eq!(code, 0);
+        assert_eq!(m.nix.develop_calls(), 0);
+        assert_eq!(m.docker_container_runner.enter_shell_calls(), 1);
+        assert!(m.reporter.events().iter().any(|e| matches!(
+            e,
+            UseCaseEvent::ConfigDiagnostic(msg) if msg.contains("/etc/host.env")
+        )));
+        assert!(m.reporter.events().iter().any(|e| matches!(
+            e,
+            UseCaseEvent::ConfigDiagnostic(msg) if msg.contains("~/.bash_aliases")
+        )));
+    }
+
+    #[test]
+    fn cli_nix_override_switches_docker_config_back_to_native_nix_without_docker_warnings() {
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  runtime: docker\n  package:\n    stable:\n      - name: bash\n  shellAlias:\n    - ~/.bash_aliases\n",
+        ));
+
+        let code = develop(&m.deps(), false, Some(DevShellRuntimeOverride::Nix)).unwrap();
+
+        assert_eq!(code, 0);
+        assert_eq!(m.nix.develop_calls(), 1);
+        assert_eq!(m.docker_container_runner.prepare_calls(), 0);
+        assert!(
+            !m.reporter
+                .events()
+                .iter()
+                .any(|e| matches!(e, UseCaseEvent::ConfigDiagnostic(_)))
+        );
+    }
+
+    #[test]
+    fn docker_prepare_failure_short_circuits_before_entering_container() {
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  runtime: docker\n  package:\n    stable:\n      - name: bash\n",
+        ))
+        .with_failing_docker_prepare();
+
+        let result = develop(&m.deps(), false, None);
+
+        assert!(matches!(
+            result,
+            Err(ApplicationError::Docker(
+                DockerExecutionError::DockerCliNotFound
+            ))
+        ));
+        assert_eq!(m.docker_container_runner.enter_shell_calls(), 0);
     }
 }

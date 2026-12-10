@@ -7,14 +7,15 @@
 use std::{cell::RefCell, collections::HashMap};
 
 use lnix_domain::interface::gateway::{
-    EvalOutcome, NixEvaluator, NixRunner, ResolvedVersion, VersionResolver,
+    DockerContainerRunner, EvalOutcome, NixEvaluator, NixRunner, ResolvedVersion, VersionResolver,
 };
 use lnix_domain::interface::persistence::{
     ConfigRepository, EnvFilePresenceChecker, FlakeReader, FlakeWriter, PinnedResolution,
     PinnedResolutions, ProjectScaffolder,
 };
 use lnix_domain::{
-    ConfigError, DevShellDefinition, FlakeError, NixError, PackageName, PackageVersion, Settings,
+    ConfigError, DevShellDefinition, DockerContainerConfig, DockerExecutionError,
+    DockerImageReference, FlakeError, NixError, PackageName, PackageVersion, Settings,
 };
 
 use crate::deps::Deps;
@@ -27,10 +28,14 @@ pub(crate) fn config_from_yaml(yaml: &str) -> DevShellDefinition {
 
 pub(crate) struct MockRepo {
     config: Option<DevShellDefinition>,
+    unparseable: bool,
 }
 
 impl ConfigRepository for MockRepo {
     fn read_config(&self) -> Result<DevShellDefinition, ConfigError> {
+        if self.unparseable {
+            return Err(ConfigError::Parse("broken yaml".to_string()));
+        }
         self.config
             .clone()
             .ok_or_else(|| ConfigError::NotFound(".".to_string()))
@@ -170,6 +175,104 @@ impl FakeNix {
 
     pub(crate) fn develop_command_args(&self) -> Option<Vec<String>> {
         self.develop_command_args.borrow().clone()
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct FakeDockerContainerRunner {
+    prepare_calls: RefCell<u32>,
+    enter_shell_calls: RefCell<u32>,
+    test_suite_calls: RefCell<u32>,
+    last_docker_config: RefCell<Option<DockerContainerConfig>>,
+    executed_command_args: RefCell<Option<Vec<String>>>,
+    executed_task_commands: RefCell<Option<Vec<String>>>,
+    fail_prepare_missing_cli: bool,
+    configured_exit_code: i32,
+}
+
+impl DockerContainerRunner for FakeDockerContainerRunner {
+    fn prepare_dev_shell_image(&self) -> Result<DockerImageReference, DockerExecutionError> {
+        *self.prepare_calls.borrow_mut() += 1;
+        if self.fail_prepare_missing_cli {
+            return Err(DockerExecutionError::DockerCliNotFound);
+        }
+        Ok("lazynix-docker-devshell:0123456789abcdfghijklmnpqrsvwxyz"
+            .parse()
+            .unwrap())
+    }
+
+    fn enter_interactive_shell(
+        &self,
+        _image: &DockerImageReference,
+        docker_config: &DockerContainerConfig,
+    ) -> Result<(), DockerExecutionError> {
+        *self.enter_shell_calls.borrow_mut() += 1;
+        *self.last_docker_config.borrow_mut() = Some(docker_config.clone());
+        if self.configured_exit_code == 0 {
+            Ok(())
+        } else {
+            Err(DockerExecutionError::ContainerNonZeroExit(
+                self.configured_exit_code,
+            ))
+        }
+    }
+
+    fn execute_command(
+        &self,
+        _image: &DockerImageReference,
+        docker_config: &DockerContainerConfig,
+        command_args: &[String],
+    ) -> Result<i32, DockerExecutionError> {
+        *self.last_docker_config.borrow_mut() = Some(docker_config.clone());
+        *self.executed_command_args.borrow_mut() = Some(command_args.to_vec());
+        Ok(self.configured_exit_code)
+    }
+
+    fn execute_test_suite(
+        &self,
+        _image: &DockerImageReference,
+        docker_config: &DockerContainerConfig,
+    ) -> Result<i32, DockerExecutionError> {
+        *self.test_suite_calls.borrow_mut() += 1;
+        *self.last_docker_config.borrow_mut() = Some(docker_config.clone());
+        Ok(self.configured_exit_code)
+    }
+
+    fn execute_sequential_task(
+        &self,
+        _image: &DockerImageReference,
+        docker_config: &DockerContainerConfig,
+        task_commands: &[String],
+    ) -> Result<i32, DockerExecutionError> {
+        *self.last_docker_config.borrow_mut() = Some(docker_config.clone());
+        *self.executed_task_commands.borrow_mut() = Some(task_commands.to_vec());
+        Ok(self.configured_exit_code)
+    }
+}
+
+impl FakeDockerContainerRunner {
+    pub(crate) fn prepare_calls(&self) -> u32 {
+        *self.prepare_calls.borrow()
+    }
+
+    pub(crate) fn enter_shell_calls(&self) -> u32 {
+        *self.enter_shell_calls.borrow()
+    }
+
+    pub(crate) fn test_suite_calls(&self) -> u32 {
+        *self.test_suite_calls.borrow()
+    }
+
+    pub(crate) fn last_docker_config(&self) -> Option<DockerContainerConfig> {
+        self.last_docker_config.borrow().clone()
+    }
+
+    pub(crate) fn executed_command_args(&self) -> Option<Vec<String>> {
+        self.executed_command_args.borrow().clone()
+    }
+
+    pub(crate) fn executed_task_commands(&self) -> Option<Vec<String>> {
+        self.executed_task_commands.borrow().clone()
     }
 }
 
@@ -320,6 +423,7 @@ pub(crate) struct Mocks {
     pub(crate) env: StubEnvChecker,
     pub(crate) scaffolder: MockScaffolder,
     pub(crate) nix: FakeNix,
+    pub(crate) docker_container_runner: FakeDockerContainerRunner,
     pub(crate) nix_eval: StubEvaluator,
     pub(crate) resolver: StubResolver,
     pub(crate) reporter: RecordingReporter,
@@ -332,6 +436,12 @@ impl Mocks {
 
     pub(crate) fn with_missing_config() -> Self {
         Self::build(None)
+    }
+
+    pub(crate) fn with_unparseable_config() -> Self {
+        let mut mocks = Self::build(None);
+        mocks.repo.unparseable = true;
+        mocks
     }
 
     pub(crate) fn with_missing_env_files(mut self) -> Self {
@@ -376,14 +486,28 @@ impl Mocks {
         self
     }
 
+    pub(crate) fn with_failing_docker_prepare(mut self) -> Self {
+        self.docker_container_runner.fail_prepare_missing_cli = true;
+        self
+    }
+
+    pub(crate) fn with_docker_exit_code(mut self, exit_code: i32) -> Self {
+        self.docker_container_runner.configured_exit_code = exit_code;
+        self
+    }
+
     fn build(config: Option<DevShellDefinition>) -> Self {
         Self {
-            repo: MockRepo { config },
+            repo: MockRepo {
+                config,
+                unparseable: false,
+            },
             flake_writer: SpyWriter::default(),
             flake_reader: MockFlakeReader::empty(),
             env: StubEnvChecker { all_present: true },
             scaffolder: MockScaffolder::default(),
             nix: FakeNix::default(),
+            docker_container_runner: FakeDockerContainerRunner::default(),
             nix_eval: StubEvaluator::default(),
             resolver: StubResolver::default(),
             reporter: RecordingReporter::default(),
@@ -398,6 +522,7 @@ impl Mocks {
             env: &self.env,
             scaffolder: &self.scaffolder,
             nix: &self.nix,
+            docker_container_runner: &self.docker_container_runner,
             nix_eval: &self.nix_eval,
             resolver: &self.resolver,
             reporter: &self.reporter,

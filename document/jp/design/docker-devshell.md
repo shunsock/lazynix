@@ -1,0 +1,303 @@
+# Design: Docker DevShell (Nix-Native OCI Image & Runtime Switching)
+
+> **ステータス**: Implemented
+
+## Goal
+
+ホストに Nix を導入済みのユーザーに対し、**Docker コンテナによる実行環境の隔離**を提供する。
+
+LazyNix の `lazynix.yaml` から生成される `flake.nix` に、従来の `devShells.default` に加えて Nix Native な OCI/Docker イメージ定義 (`packages.docker`) を常時出力する。ユーザーは `lazynix.yaml` の `runtime` 設定または CLI フラグ (`--docker` / `--nix`) によって、Nix Native な DevShell と Docker で隔離された DevShell をシームレスに切り替えられる。
+
+### 背景と動機
+
+- `nix develop` はツールチェーンの再現性を暗号学的に保証するが、ホストのファイルシステム・環境変数・ネットワーク・OS (macOS / Linux) からのプロセス隔離は行わない。
+- ホスト環境を汚したくないケース、Linux 本番環境と同一の OS / アーキテクチャで検証したいケース (例: Apple Silicon Mac 上での `x86_64-linux` 実行)、サンドボックス内で安全にタスクやテストを回したいケースでは、Docker による隔離が有効である。
+- LazyNix の設計思想 (`document/jp/philosophy.md`) に従い、以下を満たす設計とする:
+  1. **YAML のみによる宣言**: ユーザーは `Dockerfile` や Nix の `dockerTools` 式を手書きしない。
+  2. **焦点を絞ったスコープ**: 本番デプロイ用イメージビルドではなく、開発環境 (DevShell) の隔離実行に特化する。
+  3. **脱出経路 (ロックインなし)**: 生成された `flake.nix` の `packages.docker` は標準的な Nix flake 出力であり、`nix build .#docker && docker load < result` だけで LazyNix なしでも利用できる。
+
+---
+
+## Design Decisions
+
+| # | 項目 | 決定 |
+|---|---|---|
+| 1 | イメージ生成方式 | `flake.nix` 内に `dockerTools.buildLayeredImage` を用いた `packages.docker` を出力 (方式 A) |
+| 2 | `packages.docker` の出力タイミング | **常時出力**。`lazynix.yaml` を編集せずいつでも `--docker` で切り替えられるようにする |
+| 3 | ランタイム切り替え | `devShell.runtime` (`nix` \| `docker`, デフォルト `nix`) と CLI フラグ `--docker` / `--nix` (CLI 優先) |
+| 4 | ターゲット OS / Arch 選択 | `devShell.docker.os` (デフォルト `linux`) と `devShell.docker.arch` (`x86_64`/`amd64` \| `aarch64`/`arm64`, 省略時はホスト arch に自動追従) |
+| 5 | Darwin (macOS) 対応 | `flake.nix` 側で `lazynixDockerTargetSystem` を Linux へ解決し、`docker run --platform` も自動付与。ビルド時は Nix の Linux builder を前提とし、未構成時は分かりやすく案内 |
+| 6 | DevShell セマンティクス再現 | `lazynixShellHookScript` を `devShells.default` と `lazynixDockerInitScript` で単一ソース共有し、`writeShellScriptBin` の entrypoint で `dotenv` → `envvar` → `shellAlias` → `shellHook` → `LAZYNIX_TEST_MODE` を同一順序で実行 |
+| 7 | ベースツール同梱 | `buildLayeredImage` の空イメージに `bashInteractive` / `coreutils` / `gnugrep` / `binSh` / `usrBinEnv` / `caCertificates` / `fakeNss` と `/tmp`・`/root` を自動付与 |
+| 8 | イメージロード最適化 | `nix build --no-link --print-out-paths .#docker` のストアパスハッシュをタグキー (`lazynix-docker-devshell:<store-hash>`) に `docker image inspect` を行い、既存イメージなら `docker load` をスキップ |
+| 9 | 一意な識別子と `FlakeReader` 非干渉 | Rust 型・関数名および Nix バインディング名 (`lazynixDocker*`) は長くなっても一意な名前とする。`devShells.default` 側の `pinnedPkgs-*` を維持し、Docker 側は `lazynixDockerPinnedPkgs-*` で完全分離 |
+| 10 | ビジネスロジックとシステムロジックの分離 | キャッシュタグ導出・`docker load` 出力解析・エラー分類・`docker run` 引数構築はすべて `lnix-domain` の純粋関数に置き、`lnix-infra` はサブプロセス起動・TTY 判定・パス正規化のみを担う |
+
+---
+
+## Schema Design
+
+### `lazynix.yaml` の設定例
+
+#### 最小構成 (既存 YAML は変更不要)
+
+`runtime` も `docker` セクションも省略できる。省略時は `runtime: nix` となり、`lnix develop --docker` 指定時のみデフォルト設定で Docker 隔離実行される。
+
+```yaml
+devShell:
+  package:
+    stable:
+      - name: python312
+      - name: uv
+```
+
+#### Docker をデフォルトランタイムとし、プラットフォームと隔離オプションを指定する例
+
+```yaml
+devShell:
+  allowUnfree: true
+  runtime: docker
+  docker:
+    os: linux
+    arch: x86_64
+    workdir: /workspace
+    network: bridge
+    ports:
+      - "127.0.0.1:8080:8080"
+  package:
+    stable:
+      - name: python312
+      - name: uv
+    unstable: []
+    pinned: []
+  shellHook:
+    - "echo Ready in isolated DevShell"
+```
+
+### フィールド仕様
+
+| フィールド | 型 | デフォルト | 説明 |
+|---|---|---|---|
+| `devShell.runtime` | `DevShellRuntime` (`"nix"` \| `"docker"`) | `"nix"` | デフォルトの実行ランタイム |
+| `devShell.docker` | `Option<DockerContainerConfig>` | デフォルト値一式 | Docker 実行・イメージ生成時の設定 (`runtime: nix` でも `--docker` 時に適用) |
+| `devShell.docker.os` | `DockerTargetOs` | `"linux"` | コンテナのターゲット OS。現時点では `"linux"` のみサポート |
+| `devShell.docker.arch` | `Option<DockerTargetArch>` | `None` (ホスト追従) | コンテナのターゲット CPU アーキテクチャ。`"x86_64"` (別名 `"amd64"`) / `"aarch64"` (別名 `"arm64"`) |
+| `devShell.docker.workdir` | `DockerWorkdirPath` | `"/workspace"` | コンテナ内の作業ディレクトリおよびプロジェクトマウント先 |
+| `devShell.docker.network` | `DockerNetworkMode` | `"bridge"` | `docker run --network` に渡すネットワークモード (例: `"none"` でネットワーク完全遮断) |
+| `devShell.docker.ports` | `Vec<DockerPortMapping>` | `[]` | `docker run -p` に渡すポートフォワーディング一覧 (例: `"8080:8080"`) |
+
+> **Phase 2 以降の拡張候補**: `docker.readonly: bool` (ワークスペースを read-only マウント)、`docker.passEnv: Vec<EnvVarName>` (ホスト環境変数の明示的透過)、`docker.volumes: Vec<VolumeMount>` (追加マウント)。MVP ではデフォルト隔離を優先し、最小限の表面積から開始する。
+
+### Rust 型定義 (`lnix-domain`)
+
+#### 値オブジェクト (`crates/lnix-domain/src/values/`)
+
+既存の `PackageName` や `EnvVarName` と同様に、構築時 (YAML デシリアライズ時) に不変条件を検証し、不正な値が Nix 式や `docker` サブプロセスへ流れることを防ぐ。
+
+- `DockerTargetArch`: `X86_64` / `Aarch64` (`amd64` / `arm64` エイリアスを正規化、`as_nix_arch()` と `as_docker_platform_arch()` を提供)。
+- `DockerTargetOs`: `Linux` (現在 `linux` のみ許可し、非対応 OS は `ParseError::UnsupportedDockerTargetOs` を返す)。
+- `DockerWorkdirPath`: `/` 始まりの絶対パスであり、ASCII 英数字・`/`・`_`・`-`・`.` のみを含み、`..` セグメントを含まないこと。
+- `DockerNetworkMode`: ASCII 英数字始まりで ASCII 英数字・`_`・`.`・`-` のみで構成されること。
+- `DockerPortMapping`: `[HOST_IP:]HOST_PORT:CONTAINER_PORT[/tcp|/udp]` 形式かつポート番号が `1..=65535` であること。
+
+#### 設定 AST (`crates/lnix-domain/src/definition/`)
+
+- `DevShellRuntime`: `Nix` (default) | `Docker`
+- `DockerContainerConfig`: `os`, `arch`, `workdir`, `network`, `ports`、および純粋導出メソッド `explicit_nix_target_system()` / `explicit_docker_platform()`。
+- `DevShell`: `runtime: DevShellRuntime`, `docker: Option<DockerContainerConfig>`, `effective_docker_config()`。
+
+### バリデーションルール
+
+| 検証箇所 | 条件 | エラー / 診断 |
+|---|---|---|
+| `DockerTargetArch::try_from` | `x86_64`, `amd64`, `aarch64`, `arm64` 以外 | `ParseError::InvalidDockerTargetArch(val)` |
+| `DockerTargetOs::try_from` | `linux` 以外 (例: `darwin`, `windows`) | `ParseError::UnsupportedDockerTargetOs(val)` |
+| `DockerWorkdirPath::try_from` | 絶対パスでない、`..` を含む、または禁止文字を含む | `ParseError::InvalidDockerWorkdirPath(val)` |
+| `DockerNetworkMode::try_from` | ネットワーク名構文違反 | `ParseError::InvalidDockerNetworkMode(val)` |
+| `DockerPortMapping::try_from` | ポートマッピング構文違反・範囲外ポート | `ParseError::InvalidDockerPortMapping(val)` |
+| `diagnose_docker_unmounted_host_paths` | Docker 実行時に `env.dotenv` または `shellAlias` が `/`, `~/`, `..` 等のワークスペース外を指す | `Diagnostic::DockerUnmountedDotenvPath(path)` / `Diagnostic::DockerUnmountedShellAliasPath(path)` (非致命の警告) |
+
+---
+
+## Flake Generation
+
+### `lazynixDockerTargetSystem` の決定ロジック
+
+生成される `flake.nix` の `flake-utils.lib.eachDefaultSystem (system: ...)` 内で、Docker イメージ用の Nix システム識別子 `lazynixDockerTargetSystem` を次のように決定する。
+
+| `devShell.docker.arch` | `devShell.docker.os` | 生成される `lazynixDockerTargetSystem` 式 |
+|---|---|---|
+| 未指定 (`None`) | `linux` | `builtins.replaceStrings [ "darwin" ] [ "linux" ] system` |
+| `x86_64` / `amd64` | `linux` | `"x86_64-linux"` |
+| `aarch64` / `arm64` | `linux` | `"aarch64-linux"` |
+
+- Linux ホストで `lazynixDockerTargetSystem == system` となる場合は、既存の `stablePackages` / `unstablePackages` / `pinnedPkgs-*` をそのまま再利用し、無駄な二重 `import` を避ける。
+- macOS ホストやクロスアーキテクチャ指定で `lazynixDockerTargetSystem != system` となる場合は、`system = lazynixDockerTargetSystem;` で各 nixpkgs input を `import` して Linux パッケージセットを構築する。
+- Nix は遅延評価であるため、`nix develop` の実行時には `packages.docker` や `lazynixDockerStablePackages` は評価されない。
+
+### 生成される `flake.nix` の例
+
+`devShell.docker.arch: x86_64`、pinned パッケージ (`go@1.21.13`) を含む場合の出力例:
+
+```nix
+# Generated by LazyNix - DO NOT EDIT MANUALLY
+# This file is automatically generated from lazynix.yaml
+# To make changes, edit lazynix.yaml and run: lnix develop
+
+{
+  description = "DevShell generated by LazyNix";
+
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixos-unstable";
+    flake-utils.url = "github:numtide/flake-utils";
+    nixpkgs--go--1-21-13.url = "github:NixOS/nixpkgs/5ed627539ac84809c78b2dd6d26a5cebeb5ae269";
+  };
+
+  outputs = { self, nixpkgs, nixpkgs-unstable, flake-utils, nixpkgs--go--1-21-13 }:
+    flake-utils.lib.eachDefaultSystem (system:
+      let
+        stablePackages = import nixpkgs {
+          inherit system;
+          config.allowUnfree = true;
+        };
+        unstablePackages = import nixpkgs-unstable {
+          inherit system;
+          config.allowUnfree = true;
+        };
+        pinnedPkgs-go-1-21-13 = import nixpkgs--go--1-21-13 {
+          inherit system;
+          config.allowUnfree = true;
+        };
+        lazynixDockerTargetSystem = "x86_64-linux";
+        lazynixDockerStablePackages =
+          if lazynixDockerTargetSystem == system then stablePackages
+          else import nixpkgs {
+            system = lazynixDockerTargetSystem;
+            config.allowUnfree = true;
+          };
+        lazynixDockerUnstablePackages =
+          if lazynixDockerTargetSystem == system then unstablePackages
+          else import nixpkgs-unstable {
+            system = lazynixDockerTargetSystem;
+            config.allowUnfree = true;
+          };
+        lazynixDockerPinnedPkgs-go-1-21-13 =
+          if lazynixDockerTargetSystem == system then pinnedPkgs-go-1-21-13
+          else import nixpkgs--go--1-21-13 {
+            system = lazynixDockerTargetSystem;
+            config.allowUnfree = true;
+          };
+        lazynixShellHookScript = ''
+            echo Ready in isolated DevShell
+        '';
+        lazynixDockerInitScript = lazynixDockerStablePackages.writeText "lazynix-docker-init.sh" lazynixShellHookScript;
+        lazynixDockerEntrypoint = lazynixDockerStablePackages.writeShellScriptBin "lazynix-docker-entrypoint" ''
+          if [ "$#" -eq 0 ]; then
+            exec ${lazynixDockerStablePackages.bashInteractive}/bin/bash --rcfile ${lazynixDockerInitScript} -i
+          else
+            lazynix_docker_saved_args=("$@")
+            set --
+            source ${lazynixDockerInitScript}
+            set -- "''${lazynix_docker_saved_args[@]}"
+            unset lazynix_docker_saved_args
+            exec "$@"
+          fi
+        '';
+      in
+      {
+        devShells.default = stablePackages.mkShell {
+          buildInputs = [
+            # Stable packages
+            stablePackages.python312
+            # Pinned packages
+            pinnedPkgs-go-1-21-13.go_1_21
+          ];
+
+          shellHook = lazynixShellHookScript;
+        };
+
+        packages.docker = lazynixDockerStablePackages.dockerTools.buildLayeredImage {
+          name = "lazynix-docker-devshell";
+          tag = "latest";
+          contents = [
+            # Pinned packages
+            lazynixDockerPinnedPkgs-go-1-21-13.go_1_21
+            # Stable packages
+            lazynixDockerStablePackages.python312
+            # Base runtime packages for isolated Docker DevShell
+            lazynixDockerStablePackages.bashInteractive
+            lazynixDockerStablePackages.coreutils
+            lazynixDockerStablePackages.gnugrep
+            lazynixDockerStablePackages.dockerTools.binSh
+            lazynixDockerStablePackages.dockerTools.usrBinEnv
+            lazynixDockerStablePackages.dockerTools.caCertificates
+            lazynixDockerStablePackages.dockerTools.fakeNss
+            lazynixDockerEntrypoint
+          ];
+          extraCommands = ''
+            mkdir -p -m 1777 tmp
+            mkdir -p -m 0700 root
+          '';
+          config = {
+            Entrypoint = [ "${lazynixDockerEntrypoint}/bin/lazynix-docker-entrypoint" ];
+            WorkingDir = "/workspace";
+            Env = [
+              "HOME=/root"
+              "LANG=C.UTF-8"
+              "NIX_SSL_CERT_FILE=${lazynixDockerStablePackages.cacert}/etc/ssl/certs/ca-bundle.crt"
+              "PATH=/bin:/sbin:/usr/bin:/usr/sbin"
+              "SSL_CERT_FILE=${lazynixDockerStablePackages.cacert}/etc/ssl/certs/ca-bundle.crt"
+              "TERM=xterm-256color"
+            ];
+          };
+        };
+      }
+    );
+}
+```
+
+### `FlakeReader` との互換性
+
+`FsFlakeReader` (`crates/lnix-infra/src/persistence/flake_reader.rs`) は生成済み `flake.nix` から pinned の解決結果キャッシュを読み戻す際、`PINNED_INPUT_PREFIX = "nixpkgs--"` と `PINNED_BINDING_PREFIX = "pinnedPkgs-"` で行を照合する。Docker 側のバインディングには `DOCKER_PINNED_BINDING_PREFIX = "lazynixDockerPinnedPkgs-"` を用い、プレフィックス非衝突の不変条件をユニットテストで強制する。
+
+---
+
+## CLI & Runtime Resolution
+
+### CLI フラグ (`RuntimeSelectionArgs`)
+
+`develop`, `run`, `test`, `task` の 4 サブコマンドに相互排他フラグ `--docker` / `--nix` を提供する。
+
+| CLI フラグ | `devShell.runtime` | 選択されるランタイム (`resolve_effective_dev_shell_runtime`) |
+|---|---|---|
+| `--docker` | (任意) | `DevShellRuntime::Docker` |
+| `--nix` | (任意) | `DevShellRuntime::Nix` |
+| なし | `docker` | `DevShellRuntime::Docker` |
+| なし | `nix` (または省略) | `DevShellRuntime::Nix` |
+
+---
+
+## Execution Flow & Isolation Model
+
+1. **Docker デーモン到達確認 (`docker info`)**: 重い `nix build` を走らせる前に `docker` CLI の存在とデーモン稼働を確認し、未起動なら即座にエラーを返す (Fail-Fast)。
+2. **Nix イメージビルド (`nix build .#docker --no-link --print-out-paths`)**: 出力されたストアパス `/nix/store/<32-char-hash>-lazynix-docker-devshell.tar.gz` から一意なキャッシュタグ `lazynix-docker-devshell:<32-char-hash>` を導出する。
+3. **キャッシュ照合と条件付きロード (`docker image inspect`)**: 該当タグがローカル Docker に存在すれば `docker load` をスキップし、未ロード時のみ `docker load -i` と `docker tag` を実行する。
+4. **隔離実行 (`docker run`)**:
+   - `--rm --init` で終了時に自動破棄し、PID 1 としてのシグナル転送 (`SIGINT` / `SIGTERM`) とゾンビプロセス回収を保証。
+   - TTY 有無に応じて `-it` / `-i` を自動選択 (パイプ・CI でも破綻しない)。
+   - `arch` 明示時は `--platform <os>/<docker-arch>` を付与。
+   - `--mount type=bind,source=<canonical_config_dir>,target=<workdir> -w <workdir>` によりプロジェクトディレクトリのみをマウント (ホストパスに `:` 等が含まれても安全) し、ホストの `$HOME` や未指定の環境変数はコンテナへ公開しない。
+   - 注意: `dockerTools.buildLayeredImage` は `symlinkJoin` ベースであるため、`mkShell` 固有のビルド時 `setupHook` (自動 `PKG_CONFIG_PATH` 構築など) は実行されない。必要な環境変数は `devShell.env.envvar` または `shellHook` で明示する。
+
+---
+
+## Crate-Level Architecture
+
+| クレート | 主なモジュールと責務 |
+|---|---|
+| `lnix-domain` | `values/docker_*` (値オブジェクト)、`definition/docker.rs` (`DevShellRuntime`, `DockerContainerConfig`)、`service/flake/docker.rs` (`packages.docker` レンダリング)、`service/docker_runtime.rs` (キャッシュタグ導出・出力解析・エラー分類・`docker run` 引数構築の純粋ロジック)、`interface/gateway/docker_container_runner.rs` (`DockerContainerRunner` ポート)、`DockerExecutionError` |
+| `lnix-app` | `runtime.rs` (`DevShellRuntimeOverride`, `resolve_effective_dev_shell_runtime`)、`Deps::docker`、`UseCaseEvent` (`PreparingDockerImage`, `DockerImagePrepared`, `EnteringDockerDevelopShell`)、`usecase/{develop,run,test,task}.rs`、`FakeDockerContainerRunner` |
+| `lnix-infra` | `gateway/docker_container_runner.rs` (`SubprocessDockerContainerRunner` — OS プロセス・TTY・パス正規化のみ)、テンプレート更新、`FsFlakeReader` 回帰テスト |
+| `lnix` | `RuntimeSelectionArgs` (`--docker` / `--nix`)、`AdapterSet`、`TerminalPresenter`、CLI 結合テスト (`tests/docker_runtime_test.rs`) |
