@@ -375,6 +375,7 @@ impl StubResolver {
 #[derive(Default)]
 pub(crate) struct MockFlakeReader {
     inputs: PinnedResolutions,
+    raw: Option<String>,
     read_calls: RefCell<u32>,
     pinned_keys_calls: RefCell<Vec<Vec<(PackageName, PackageVersion)>>>,
     should_fail: bool,
@@ -396,6 +397,15 @@ impl FlakeReader for MockFlakeReader {
         }
         Ok(self.inputs.clone())
     }
+
+    fn read_raw(&self) -> Result<Option<String>, FlakeError> {
+        if self.should_fail {
+            return Err(FlakeError::Read(std::io::Error::other(
+                "mock flake reader failure",
+            )));
+        }
+        Ok(self.raw.clone())
+    }
 }
 
 impl MockFlakeReader {
@@ -408,6 +418,12 @@ impl MockFlakeReader {
 
     pub(crate) fn empty() -> Self {
         Self::default()
+    }
+
+    /// Sets the raw `flake.nix` contents `read_raw` should return.
+    pub(crate) fn with_raw(mut self, raw: impl Into<String>) -> Self {
+        self.raw = Some(raw.into());
+        self
     }
 
     pub(crate) fn read_calls(&self) -> u32 {

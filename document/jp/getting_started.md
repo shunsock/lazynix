@@ -157,6 +157,37 @@ lnix generate
 
 このコマンドは `lazynix.yaml` を読み込み、その結果を `flake.nix` に書き出して終了します。設定に `pinned` パッケージがない場合、`generate` は完全にオフラインで動作します。Nix のサブプロセスを一度も起動しないため、Nix がインストールされていない環境でも動作します。
 
+### flake.nix が最新か確認する
+
+チームで開発していると、`lazynix.yaml` を編集した後に `flake.nix` の再生成を忘れることがあります。そのままコミットすると、`flake.nix` は古い内容のまま残ります。
+
+`lnix generate --check` は `flake.nix` をメモリ上で描画します。その結果をディスク上の `flake.nix` と比較するだけで、ファイルへは書き込みません。
+
+```bash
+lnix generate --check
+```
+
+比較結果に応じて、終了コードが次のように変わります。
+
+- 描画結果とディスク上の内容が一致すれば、終了コード `0` を返します
+- `flake.nix` が存在しないか、内容が古ければ、終了コード `1` を返します
+
+`1` のときは、食い違った箇所を抜粋して (最大 10 行) 表示します。終了コード `1` が、CI でプルリクエストを失敗させる合図になります。
+
+pinned パッケージの解決には、`generate` と同じ解決処理を使います。そのため `flake.nix` に解決済みの値があれば、ネットワークへはアクセスしません。
+
+CI ジョブに組み込むと、対応する `flake.nix` を欠いた `lazynix.yaml` の変更をマージできなくなります。
+
+```yaml
+jobs:
+  check-flake:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: nix run github:shunsock/lazynix -- generate --check
+```
+
 ## コマンドを実行する
 
 対話的なシェルに入る必要がない場合もあります。環境内でコマンドをひとつだけ実行したいときは `lnix run` を使います:

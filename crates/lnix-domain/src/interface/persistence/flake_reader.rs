@@ -47,4 +47,16 @@ pub trait FlakeReader {
         &self,
         pinned_keys: &[(PackageName, PackageVersion)],
     ) -> Result<PinnedResolutions, FlakeError>;
+
+    /// Returns the raw contents of the existing `flake.nix`, or `None`
+    /// when the file does not exist.
+    ///
+    /// Used by `lnix generate --check` to compare what would be
+    /// rendered now against what is currently on disk, without
+    /// writing. Unlike [`FlakeReader::read_pinned_inputs`], a read
+    /// failure other than "file not found" is surfaced as an error
+    /// rather than treated as a cache miss: a check command should
+    /// not silently report "up to date" when it could not actually
+    /// read the file.
+    fn read_raw(&self) -> Result<Option<String>, FlakeError>;
 }

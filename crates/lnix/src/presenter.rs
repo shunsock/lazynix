@@ -115,6 +115,24 @@ fn render_event(event: &UseCaseEvent) -> Vec<String> {
         UseCaseEvent::EnteringTestRun => {
             vec![String::new(), "Running tests...".to_string()]
         }
+        UseCaseEvent::FlakeCheckUpToDate => {
+            vec!["✓ flake.nix is up to date with lazynix.yaml".to_string()]
+        }
+        UseCaseEvent::FlakeCheckOutOfDate { diff } => {
+            let mut lines = vec![
+                "✗ flake.nix is out of date with lazynix.yaml".to_string(),
+                "  run `lnix generate` to regenerate it".to_string(),
+            ];
+            if !diff.is_empty() {
+                lines.push(String::new());
+                lines.extend(diff.lines().map(str::to_string));
+            }
+            lines
+        }
+        UseCaseEvent::FlakeCheckMissing => vec![
+            "✗ flake.nix does not exist".to_string(),
+            "  run `lnix generate` to create it".to_string(),
+        ],
     }
 }
 
@@ -425,6 +443,57 @@ mod tests {
         assert_eq!(
             render_event(&UseCaseEvent::EnteringTestRun),
             vec![String::new(), "Running tests...".to_string()]
+        );
+    }
+
+    #[test]
+    fn renders_flake_check_up_to_date_as_a_single_success_line() {
+        assert_eq!(
+            render_event(&UseCaseEvent::FlakeCheckUpToDate),
+            vec!["✓ flake.nix is up to date with lazynix.yaml".to_string()]
+        );
+    }
+
+    #[test]
+    fn renders_flake_check_missing_with_a_remediation_hint() {
+        assert_eq!(
+            render_event(&UseCaseEvent::FlakeCheckMissing),
+            vec![
+                "✗ flake.nix does not exist".to_string(),
+                "  run `lnix generate` to create it".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn renders_flake_check_out_of_date_with_the_diff_appended() {
+        let event = UseCaseEvent::FlakeCheckOutOfDate {
+            diff: "  line 1:\n    expected: a\n    actual:   b".to_string(),
+        };
+        assert_eq!(
+            render_event(&event),
+            vec![
+                "✗ flake.nix is out of date with lazynix.yaml".to_string(),
+                "  run `lnix generate` to regenerate it".to_string(),
+                String::new(),
+                "  line 1:".to_string(),
+                "    expected: a".to_string(),
+                "    actual:   b".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn renders_flake_check_out_of_date_without_diff_when_empty() {
+        let event = UseCaseEvent::FlakeCheckOutOfDate {
+            diff: String::new(),
+        };
+        assert_eq!(
+            render_event(&event),
+            vec![
+                "✗ flake.nix is out of date with lazynix.yaml".to_string(),
+                "  run `lnix generate` to regenerate it".to_string(),
+            ]
         );
     }
 
