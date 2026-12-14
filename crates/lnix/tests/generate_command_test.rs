@@ -53,3 +53,20 @@ fn test_generate_writes_flake_nix_without_nix_subprocess() {
 
     assert!(temp_dir.path().join("flake.nix").exists());
 }
+
+#[test]
+fn test_generate_succeeds_without_package_section() {
+    let temp_dir = setup_test_dir_with_config("devShell:\n  shellHook:\n    - echo hi\n");
+
+    lnix_cmd()
+        .env("PATH", "")
+        .arg("-C")
+        .arg(temp_dir.path())
+        .arg("generate")
+        .timeout(std::time::Duration::from_secs(5))
+        .assert()
+        .success();
+
+    let flake = std::fs::read_to_string(temp_dir.path().join("flake.nix")).unwrap();
+    assert!(flake.contains("# No packages specified"));
+}
