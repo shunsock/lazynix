@@ -345,7 +345,9 @@ lnix search go --json --one
 lnix update
 ```
 
-このコマンドは `nix flake update` を実行してすぐ終了します。対話シェルを起動せず、長時間動くプロセスも作らない軽量なコマンドなので、自動化パイプラインや pre-commit フックに自然に組み込めます。
+このコマンドはまず `lazynix.yaml` から `flake.nix` を再生成し、続けて `nix flake update` を実行してすぐ終了します。`flake.nix` を commit していない場合や、エディタで `lazynix.yaml` だけを編集した直後でも動作するのはこのためです。
+
+対話シェルを起動せず、長時間動くプロセスも作らない軽量なコマンドなので、自動化パイプラインや pre-commit フックに自然に組み込めます。
 
 lock を更新してすぐに作業を始めたいときは `lnix develop --update` を、lock 更新自体が目的のときは `lnix update` を使ってください。
 
@@ -362,7 +364,8 @@ devShell:
   env:
     dotenv:
       - .env
-      - .env.local
+      - path: .env.local
+        optional: true
 
     envvar:
       - name: PYTHONPATH
@@ -371,7 +374,7 @@ devShell:
         value: info
 ```
 
-- **`env.dotenv`** --- 読み込む `.env` ファイルのリストです。順番に読み込まれ、後のファイルが前のファイルを上書きします。gitignore 対象の `.env.local` で、コミットした `.env` の値を上書きできます。
+- **`env.dotenv`** --- 読み込む `.env` ファイルのリストです。順番に読み込まれ、後のファイルが前のファイルを上書きします。gitignore 対象の `.env.local` で、コミットした `.env` の値を上書きできます。文字列だけの項目は必須です。ファイルが無いと検証エラーになります。ファイルが無くてもよい場合は `{path, optional: true}` の形式を使います。
 - **`env.envvar`** --- `lazynix.yaml` に直接定義する変数で、それぞれ `name` と `value` を持ちます。全開発者で共通の値で、`.env` ファイルにする必要のない値に使います。
 
 両方の値は同じ環境に反映されます。ただし、反映のタイミングはコマンドによって異なります。`lnix develop`・`lnix run`・`lnix test` は実行前に `flake.nix` を再生成します。そのため最新の `env` が反映されます。`lnix run --no-regen` は再生成をスキップします。`lnix task` も `flake.nix` を再生成しません。どちらの場合も、先に `lnix generate` を実行してから使ってください。

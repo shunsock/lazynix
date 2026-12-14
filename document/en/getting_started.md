@@ -337,7 +337,7 @@ The typical workflow is: run `lnix search` to discover an exact version, then pa
 lnix update
 ```
 
-This runs `nix flake update` and exits. It is a lightweight command that does not spawn an interactive shell or start any long-running process, so it fits naturally into automated pipelines and pre-commit hooks.
+This first regenerates `flake.nix` from `lazynix.yaml` (so it works even when `flake.nix` was never committed, or your editor only changed `lazynix.yaml`), then runs `nix flake update` and exits. It is a lightweight command that does not spawn an interactive shell or start any long-running process, so it fits naturally into automated pipelines and pre-commit hooks.
 
 Use `lnix develop --update` when you want to update the lock and start working immediately. Use `lnix update` when the lock refresh itself is the whole task.
 
@@ -354,7 +354,8 @@ devShell:
   env:
     dotenv:
       - .env
-      - .env.local
+      - path: .env.local
+        optional: true
 
     envvar:
       - name: PYTHONPATH
@@ -363,7 +364,7 @@ devShell:
         value: info
 ```
 
-- **`env.dotenv`** --- a list of `.env` files to load, in order. Later files override earlier ones, so a gitignored `.env.local` can override values committed in `.env`.
+- **`env.dotenv`** --- a list of `.env` files to load, in order. Later files override earlier ones, so a gitignored `.env.local` can override values committed in `.env`. A plain entry (`- .env`) is required: validation fails if the file is missing. Use the `{path, optional: true}` form for a file that may not exist yet, such as a gitignored `.env.local` on a fresh clone.
 - **`env.envvar`** --- variables defined directly in `lazynix.yaml`, each with a `name` and `value`. Use this for values that are the same for every developer and do not need a `.env` file.
 
 Both sources feed the same environment, so variables from `env.dotenv` and `env.envvar` are available together whenever you run `lnix develop`, `lnix run`, or `lnix test` --- each of these regenerates `flake.nix` from your current `lazynix.yaml` before running. `lnix run --no-regen` skips that regeneration, and `lnix task` never regenerates `flake.nix` at all, so after changing `env` run `lnix generate` (or a regenerating `lnix develop`/`lnix run`) once first, or the command will still see the previous environment.

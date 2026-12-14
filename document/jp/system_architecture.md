@@ -28,7 +28,7 @@ crates/
 | サブコマンド | 説明 |
 |------------|------|
 | `init`     | 同梱テンプレートから `lazynix.yaml` と初期ファイルを生成 |
-| `update`   | シェルに入らずに `flake.lock` を更新 |
+| `update`   | シェルに入らずに `flake.nix` を再生成してから `flake.lock` を更新 |
 | `generate` | シェルに入らずに `lazynix.yaml` から `flake.nix` を再生成 |
 | `develop`  | `flake.nix` を再生成し `nix develop` に入る |
 | `run`      | 開発シェル内で単一のコマンドを実行 |
@@ -110,7 +110,7 @@ DevShellDefinition
         │     ├── unstable: Vec<PackageEntry>              # { name: PackageName }
         │     └── pinned:   Vec<PinnedPackageEntry>        # { name, version, resolvedCommit?, resolvedAttr? }
         ├── shellHook:   Vec<String>
-        ├── env:         Option<Env>                       # { dotenv: Vec<String>, envvar: Vec<EnvVar> }
+        ├── env:         Option<Env>                       # { dotenv: Vec<DotenvEntry>, envvar: Vec<EnvVar> }
         ├── test:        Vec<String>
         ├── task:        Option<HashMap<TaskName, TaskDef>>
         └── shellAlias:  Vec<String>                       # エイリアス定義を読み込む対象ファイル
@@ -135,7 +135,7 @@ DevShellDefinition
 
 追加の不変条件は他の箇所で強制されます:
 
-- `pipeline::validate_env_files` は、`env.dotenv` が参照するファイルが存在しないときに失敗します。
+- `pipeline::validate_env_files` は、必須の `env.dotenv` 項目の参照先ファイルが無いときに失敗します。`optional: true` の項目は、存在確認をスキップします。
 - 値オブジェクトのパーサー (`PackageName`、`PackageVersion`、`TaskName`、`EnvVarName`) は構文的に不正な入力をパース時に弾き、そのことが最終的に生成される Nix 式や起動されるサブプロセスへのシェルインジェクション対策も兼ねています。
 
 ## データフロー

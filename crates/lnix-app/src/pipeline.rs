@@ -46,14 +46,21 @@ pub(crate) fn load_config(deps: &Deps) -> Result<LoadedConfig, ApplicationError>
     })
 }
 
-/// Fails when a dotenv file referenced by the config does not exist.
+/// Fails when a required dotenv file referenced by the config does not
+/// exist. Entries marked `optional: true` are skipped instead, so a
+/// gitignored file (e.g. `.env.local`) can be absent on a fresh clone.
 fn validate_env_files(deps: &Deps, config: &DevShellDefinition) -> Result<(), ApplicationError> {
     let Some(env) = &config.dev_shell.env else {
         return Ok(());
     };
-    for dotenv_path in &env.dotenv {
-        if !deps.env.exists(dotenv_path) {
-            return Err(lnix_domain::ConfigError::DotenvFileNotFound(dotenv_path.clone()).into());
+    for entry in &env.dotenv {
+        if entry.is_optional() {
+            continue;
+        }
+        if !deps.env.exists(entry.path()) {
+            return Err(
+                lnix_domain::ConfigError::DotenvFileNotFound(entry.path().to_string()).into(),
+            );
         }
     }
     Ok(())

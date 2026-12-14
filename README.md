@@ -136,9 +136,13 @@ devShell:
     - "echo uv $(uv --version) ready!"
 
   env:
-    # Load from .env files
+    # Load from .env files. Plain entries are required: a missing file
+    # fails validation. Use `{path, optional: true}` for a file that may
+    # not exist yet, such as a gitignored .env.local.
     dotenv:
       - .env
+      - path: .env.local
+        optional: true
 
     # Define variables directly
     envvar:
@@ -214,7 +218,7 @@ described below.
 | Subcommand | Description | Flags |
 |-----------|-------------|-------|
 | `init` | Create `lazynix.yaml` and `flake.nix` from templates | `--force` (`-f`) — overwrite existing files |
-| `update` | Update `flake.lock` without entering a shell | — |
+| `update` | Regenerate `flake.nix` from `lazynix.yaml`, then update `flake.lock`, without entering a shell | — |
 | `generate` | Regenerate `flake.nix` from `lazynix.yaml` without entering the shell | `--check` (compare against the existing `flake.nix` instead of writing; exits `1` when missing or stale) |
 | `develop` | Generate `flake.nix` and enter development shell | `--update` (update `flake.lock` first), `--docker`, `--nix` |
 | `run [--] <command>...` | Run a single command inside the dev environment | `--update`, `--no-regen` (skip regenerating `flake.nix`), `--docker`, `--nix` |
