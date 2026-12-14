@@ -304,7 +304,7 @@ The typical workflow is: run `lnix search` to discover an exact version, then pa
 lnix update
 ```
 
-This runs `nix flake update` and exits. It is a lightweight command that does not spawn an interactive shell or start any long-running process, so it fits naturally into automated pipelines and pre-commit hooks.
+This first regenerates `flake.nix` from `lazynix.yaml` (so it works even when `flake.nix` was never committed, or your editor only changed `lazynix.yaml`), then runs `nix flake update` and exits. It is a lightweight command that does not spawn an interactive shell or start any long-running process, so it fits naturally into automated pipelines and pre-commit hooks.
 
 Use `lnix develop --update` when you want to update the lock and start working immediately. Use `lnix update` when the lock refresh itself is the whole task.
 

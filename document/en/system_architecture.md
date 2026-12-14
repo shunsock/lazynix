@@ -28,7 +28,7 @@ The design follows a hexagonal ("ports and adapters") layout. `lnix-domain` is t
 | Subcommand | Description |
 |------------|-------------|
 | `init`     | Scaffold `lazynix.yaml` and starter files from the bundled templates |
-| `update`   | Update `flake.lock` without entering the shell |
+| `update`   | Regenerate `flake.nix`, then update `flake.lock`, without entering the shell |
 | `generate` | Regenerate `flake.nix` from `lazynix.yaml` without entering the shell |
 | `develop`  | Regenerate `flake.nix` and enter `nix develop` |
 | `run`      | Run a single command inside the dev shell |
