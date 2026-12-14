@@ -79,9 +79,28 @@ fi"#,
 /// (`shellHook`) and the Docker image's init script.
 pub(super) const SHARED_SHELL_HOOK_SCRIPT_BINDING: &str = "lazynixShellHookScript";
 
+/// Escapes `body` so it survives verbatim inside a Nix indented string
+/// (`'' ... ''`): literal `''` would otherwise close the string early
+/// (e.g. a hook line doing `echo ''`), and literal `${` would otherwise
+/// trigger Nix antiquotation (e.g. `${HOME}` raising "undefined
+/// variable HOME") instead of staying a shell parameter expansion.
+///
+/// CONSTRAINT: `''` must be escaped to `'''` before `${` is escaped to
+/// `''${`, since escaping `${` first would plant fresh `''` sequences
+/// that the `''` pass would then mangle.
+///
+/// Both substitutions are exactly what the Nix indented-string grammar
+/// defines as the escape forms, so Nix's own parser reconstructs the
+/// original, unescaped `body` byte-for-byte once it evaluates the
+/// string — this function only changes how the body must be *spelled*
+/// in `flake.nix` source, never the shell script that ultimately runs.
+fn escape_for_nix_indented_string(body: &str) -> String {
+    body.replace("''", "'''").replace("${", "''${")
+}
+
 /// Renders the `let` binding `lazynixShellHookScript = '' ... '';`.
 pub(super) fn render_shared_shell_hook_let_binding(config: &DevShellDefinition) -> String {
-    let body = compose_shell_hook(config);
+    let body = escape_for_nix_indented_string(&compose_shell_hook(config));
     format!("        {SHARED_SHELL_HOOK_SCRIPT_BINDING} = ''\n{body}\n        '';")
 }
 
@@ -117,19 +136,15 @@ mod tests {
 
     #[test]
     fn defaults_to_welcome_message_when_empty() {
-        // Arrange
         let config = config_from_yaml("devShell:\n  package:\n    stable:\n      - name: bash\n");
 
-        // Act
         let hook = compose_shell_hook(&config);
 
-        // Assert
         assert_eq!(hook, "            echo \"Welcome to LazyNix DevShell!\"");
     }
 
     #[test]
     fn orders_dotenv_then_envvar_then_alias_then_user_hook() {
-        // Arrange
         let config = config_from_yaml(
             r#"
 devShell:
@@ -149,10 +164,8 @@ devShell:
 "#,
         );
 
-        // Act
         let hook = compose_shell_hook(&config);
 
-        // Assert
         let dotenv_pos = hook.find("Load dotenv").unwrap();
         let envvar_pos = hook.find("export TEST=").unwrap();
         let alias_pos = hook.find("Load shell aliases").unwrap();
@@ -164,7 +177,6 @@ devShell:
 
     #[test]
     fn gates_test_block_behind_test_mode() {
-        // Arrange
         let config = config_from_yaml(
             r#"
 devShell:
@@ -176,11 +188,67 @@ devShell:
 "#,
         );
 
-        // Act
         let hook = compose_shell_hook(&config);
 
-        // Assert
         assert!(hook.contains("if [ \"$LAZYNIX_TEST_MODE\" = \"1\" ]"));
         assert!(hook.contains("pytest"));
+    }
+
+    #[test]
+    fn escapes_double_single_quote_to_triple() {
+        let escaped = escape_for_nix_indented_string("echo ''");
+
+        assert_eq!(escaped, "echo '''");
+    }
+
+    #[test]
+    fn escapes_dollar_brace_to_prevent_antiquotation() {
+        let escaped = escape_for_nix_indented_string("echo ${HOME}");
+
+        assert_eq!(escaped, "echo ''${HOME}");
+    }
+
+    #[test]
+    fn escapes_double_single_quote_before_dollar_brace() {
+        let escaped = escape_for_nix_indented_string("echo ''${HOME}");
+
+        assert_eq!(escaped, "echo '''''${HOME}");
+    }
+
+    #[test]
+    fn let_binding_escapes_user_hook_referencing_home() {
+        let config = config_from_yaml(
+            r#"
+devShell:
+  package:
+    stable:
+      - name: bash
+  shellHook:
+    - "echo ${HOME}"
+"#,
+        );
+
+        let binding = render_shared_shell_hook_let_binding(&config);
+
+        assert!(binding.contains("echo ''${HOME}"));
+        assert!(!binding.contains("echo ${HOME}"));
+    }
+
+    #[test]
+    fn let_binding_escapes_user_hook_ending_indented_string_early() {
+        let config = config_from_yaml(
+            r#"
+devShell:
+  package:
+    stable:
+      - name: bash
+  shellHook:
+    - "echo ''"
+"#,
+        );
+
+        let binding = render_shared_shell_hook_let_binding(&config);
+
+        assert!(binding.contains("echo '''"));
     }
 }
