@@ -314,7 +314,9 @@ lnix search go --json --one
 lnix update
 ```
 
-このコマンドは `nix flake update` を実行してすぐ終了します。対話シェルを起動せず、長時間動くプロセスも作らない軽量なコマンドなので、自動化パイプラインや pre-commit フックに自然に組み込めます。
+このコマンドはまず `lazynix.yaml` から `flake.nix` を再生成し、続けて `nix flake update` を実行してすぐ終了します。`flake.nix` を commit していない場合や、エディタで `lazynix.yaml` だけを編集した直後でも動作するのはこのためです。
+
+対話シェルを起動せず、長時間動くプロセスも作らない軽量なコマンドなので、自動化パイプラインや pre-commit フックに自然に組み込めます。
 
 lock を更新してすぐに作業を始めたいときは `lnix develop --update` を、lock 更新自体が目的のときは `lnix update` を使ってください。
 

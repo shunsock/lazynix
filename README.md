@@ -183,7 +183,7 @@ described below.
 | Subcommand | Description | Flags |
 |-----------|-------------|-------|
 | `init` | Create `lazynix.yaml` and `flake.nix` from templates | `--force` (`-f`) — overwrite existing files |
-| `update` | Update `flake.lock` without entering a shell | — |
+| `update` | Regenerate `flake.nix` from `lazynix.yaml`, then update `flake.lock`, without entering a shell | — |
 | `generate` | Regenerate `flake.nix` from `lazynix.yaml` without entering the shell | — |
 | `develop` | Generate `flake.nix` and enter development shell | `--update` (update `flake.lock` first), `--docker`, `--nix` |
 | `run [--] <command>...` | Run a single command inside the dev environment | `--update`, `--no-regen` (skip regenerating `flake.nix`), `--docker`, `--nix` |

@@ -45,7 +45,7 @@ pub enum Commands {
         force: bool,
     },
 
-    /// Update flake.lock without entering development shell
+    /// Generate flake.nix from lazynix.yaml, then update flake.lock, without entering the shell
     Update,
 
     /// Generate flake.nix from lazynix.yaml without entering the shell

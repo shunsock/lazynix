@@ -28,7 +28,7 @@ crates/
 | サブコマンド | 説明 |
 |------------|------|
 | `init`     | 同梱テンプレートから `lazynix.yaml` と初期ファイルを生成 |
-| `update`   | シェルに入らずに `flake.lock` を更新 |
+| `update`   | シェルに入らずに `flake.nix` を再生成してから `flake.lock` を更新 |
 | `generate` | シェルに入らずに `lazynix.yaml` から `flake.nix` を再生成 |
 | `develop`  | `flake.nix` を再生成し `nix develop` に入る |
 | `run`      | 開発シェル内で単一のコマンドを実行 |
