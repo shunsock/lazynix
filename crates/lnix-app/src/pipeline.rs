@@ -5,7 +5,7 @@
 //! each use-case only adds its own tail (entering the shell, running
 //! tests, executing a command).
 
-use lnix_domain::{DevShellDefinition, render_flake};
+use lnix_domain::{DevShellDefinition, GitTrackOutcome, render_flake};
 
 use crate::deps::Deps;
 use crate::error::ApplicationError;
@@ -102,7 +102,19 @@ pub(crate) fn write_flake(deps: &Deps, loaded: &LoadedConfig) -> Result<(), Appl
     let contents = render_flake(&loaded.config, loaded.override_url.as_deref());
     deps.flake_writer.write_flake(&contents)?;
     deps.reporter.report(&UseCaseEvent::FlakeGenerated);
+    track_generated_flake_with_git(deps);
     Ok(())
+}
+
+/// A fresh `git init` repository has no tracked files, so Nix refuses
+/// to read the `flake.nix` lazynix just wrote ("is not tracked by
+/// Git"). `git add --intent-to-add` makes it visible without staging
+/// content or requiring the user to run `git add` themselves.
+pub(crate) fn track_generated_flake_with_git(deps: &Deps) {
+    if let GitTrackOutcome::Tracked(paths) = deps.git_working_tree.track_generated_flake() {
+        deps.reporter
+            .report(&UseCaseEvent::GitIntentToAddApplied { paths });
+    }
 }
 
 /// Updates `flake.lock` when requested, or reports that it was skipped.
@@ -121,6 +133,7 @@ pub(crate) fn maybe_update_lock(deps: &Deps, update_lock: bool) -> Result<(), Ap
 mod tests {
     use super::*;
     use crate::mocks::*;
+    use lnix_domain::GitTrackOutcome;
     use lnix_domain::interface::persistence::{
         ConfigRepository, PinnedResolution, PinnedResolutions,
     };
@@ -256,6 +269,47 @@ mod tests {
         let rust = &config.dev_shell.package.pinned[1];
         assert_eq!(rust.resolved_commit.as_deref(), Some(RESOLVED_SHA));
         assert_eq!(rust.resolved_attr.as_deref(), Some("go_1_21"));
+    }
+
+    #[test]
+    fn write_flake_reports_nothing_when_git_tracking_is_skipped() {
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  package:\n    stable:\n      - name: bash\n",
+        ));
+        let loaded = LoadedConfig {
+            config: m.repo.read_config().unwrap(),
+            override_url: None,
+        };
+
+        write_flake(&m.deps(), &loaded).unwrap();
+
+        assert_eq!(m.git_working_tree.calls(), 1);
+        assert!(
+            !m.reporter
+                .events()
+                .iter()
+                .any(|e| matches!(e, UseCaseEvent::GitIntentToAddApplied { .. }))
+        );
+    }
+
+    #[test]
+    fn write_flake_reports_git_intent_to_add_when_tracked() {
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  package:\n    stable:\n      - name: bash\n",
+        ))
+        .with_git_track_outcome(GitTrackOutcome::Tracked(vec!["flake.nix".to_string()]));
+        let loaded = LoadedConfig {
+            config: m.repo.read_config().unwrap(),
+            override_url: None,
+        };
+
+        write_flake(&m.deps(), &loaded).unwrap();
+
+        assert!(m.reporter.events().iter().any(|e| matches!(
+            e,
+            UseCaseEvent::GitIntentToAddApplied { paths }
+            if paths == &vec!["flake.nix".to_string()]
+        )));
     }
 
     #[test]

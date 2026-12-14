@@ -49,6 +49,10 @@ fn render_event(event: &UseCaseEvent) -> Vec<String> {
         }
         UseCaseEvent::GeneratingFlake => vec!["Generating flake.nix...".to_string()],
         UseCaseEvent::FlakeGenerated => vec!["✓ flake.nix generated successfully".to_string()],
+        UseCaseEvent::GitIntentToAddApplied { paths } => vec![format!(
+            "✓ Registered {} with git (git add --intent-to-add) so Nix can read it",
+            paths.join(", ")
+        )],
         UseCaseEvent::UpdatingLock => vec!["Updating flake.lock...".to_string()],
         UseCaseEvent::LockUpdated => vec!["flake.lock updated successfully".to_string()],
         UseCaseEvent::LockUpdateSkipped => {
@@ -180,6 +184,20 @@ mod tests {
         assert_eq!(
             render_event(&UseCaseEvent::FlakeGenerated),
             vec!["✓ flake.nix generated successfully".to_string()]
+        );
+    }
+
+    #[test]
+    fn renders_git_intent_to_add_applied_with_joined_paths() {
+        let event = UseCaseEvent::GitIntentToAddApplied {
+            paths: vec!["flake.nix".to_string(), "flake.lock".to_string()],
+        };
+        assert_eq!(
+            render_event(&event),
+            vec![
+                "✓ Registered flake.nix, flake.lock with git (git add --intent-to-add) so Nix can read it"
+                    .to_string()
+            ]
         );
     }
 

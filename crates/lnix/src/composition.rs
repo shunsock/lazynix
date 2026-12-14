@@ -9,8 +9,8 @@ use std::path::Path;
 use lnix_app::Deps;
 use lnix_infra::WorkspacePaths;
 use lnix_infra::gateway::{
-    NixVersionsResolver, SubprocessDockerContainerRunner, SubprocessNixEvaluator,
-    SubprocessNixRunner,
+    NixVersionsResolver, SubprocessDockerContainerRunner, SubprocessGitWorkingTree,
+    SubprocessNixEvaluator, SubprocessNixRunner,
 };
 use lnix_infra::persistence::{
     FsConfigRepository, FsEnvFileChecker, FsFlakeReader, FsFlakeWriter, FsProjectScaffolder,
@@ -22,6 +22,7 @@ use crate::presenter::TerminalPresenter;
 pub struct AdapterSet {
     repo: FsConfigRepository,
     flake_writer: FsFlakeWriter,
+    git_working_tree: SubprocessGitWorkingTree,
     flake_reader: FsFlakeReader,
     env: FsEnvFileChecker,
     scaffolder: FsProjectScaffolder,
@@ -38,6 +39,7 @@ impl AdapterSet {
         Self {
             repo: FsConfigRepository::new(paths.clone()),
             flake_writer: FsFlakeWriter::new(paths.clone()),
+            git_working_tree: SubprocessGitWorkingTree::new(paths.clone()),
             flake_reader: FsFlakeReader::new(paths.clone()),
             env: FsEnvFileChecker::new(paths.clone()),
             scaffolder: FsProjectScaffolder::new(paths.clone()),
@@ -53,6 +55,7 @@ impl AdapterSet {
         Deps {
             repo: &self.repo,
             flake_writer: &self.flake_writer,
+            git_working_tree: &self.git_working_tree,
             flake_reader: &self.flake_reader,
             env: &self.env,
             scaffolder: &self.scaffolder,

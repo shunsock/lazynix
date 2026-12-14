@@ -59,6 +59,14 @@ This creates two files:
 - `lazynix.yaml` --- your environment configuration. This is the only file you edit.
 - `flake.nix` --- a generated Nix flake. LazyNix manages this for you.
 
+If you are inside a Git repository, LazyNix also runs
+`git add --intent-to-add` on `flake.nix` right after writing it (and
+on `flake.lock` once it exists). Nix refuses to read a file a Git work
+tree does not know about yet, so without this your very first
+`lnix develop`/`run` would fail with "is not tracked by Git". Outside
+a Git repository, or once the files are already tracked, this is a
+no-op.
+
 Let's look at the generated `lazynix.yaml`:
 
 ```yaml

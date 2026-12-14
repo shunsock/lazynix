@@ -31,7 +31,7 @@ pub use error::{
     ConfigError, Diagnostic, DockerExecutionError, DockerImageBuildFailureDetail, FlakeError,
     NixError, ParseError, ValidationError,
 };
-pub use interface::gateway::DockerContainerRunner;
+pub use interface::gateway::{DockerContainerRunner, GitTrackOutcome, GitWorkingTree};
 pub use interface::persistence::{FlakeReader, FlakeWriter};
 pub use service::docker_runtime::{
     BuiltNixDockerArchive, DOCKER_DEVSHELL_DEFAULT_TAG, DOCKER_DEVSHELL_IMAGE_NAME,
