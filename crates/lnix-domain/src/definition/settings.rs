@@ -5,8 +5,11 @@ use serde::{Deserialize, Serialize};
 ///
 /// URL validation is handled by [`RegistryUrl`] during deserialization,
 /// so a successfully parsed `Settings` is always valid.
+///
+/// `deny_unknown_fields` prevents a misspelled key (e.g.
+/// `override-stable-packages:`) from silently being ignored.
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct Settings {
     pub override_stable_package: Option<RegistryUrl>,
 }
@@ -48,5 +51,20 @@ override-stable-package: "https://github.com/NixOS/nixpkgs"
 
         let message = result.unwrap_err().to_string();
         assert!(message.contains("Invalid registry URL"), "got: {message}");
+    }
+
+    #[test]
+    fn rejects_misspelled_override_key_at_parse_time() {
+        let yaml = r#"
+override-stable-packages: "github:NixOS/nixpkgs/nixos-26.05"
+"#;
+
+        let result = serde_yaml::from_str::<Settings>(yaml);
+
+        let message = result.unwrap_err().to_string();
+        assert!(
+            message.contains("unknown field") && message.contains("override-stable-packages"),
+            "got: {message}"
+        );
     }
 }

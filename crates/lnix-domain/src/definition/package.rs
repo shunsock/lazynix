@@ -3,8 +3,11 @@ use serde::{Deserialize, Serialize};
 use crate::values::{PackageName, PackageVersion};
 
 /// Packages requested for the dev shell, grouped by nixpkgs channel.
+///
+/// `deny_unknown_fields` prevents a misspelled channel key (e.g.
+/// `stabel:`) from silently resolving to zero packages.
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Package {
     #[serde(default)]
     pub stable: Vec<PackageEntry>,
@@ -18,14 +21,14 @@ pub struct Package {
 
 /// A package resolved from a channel (stable or unstable).
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PackageEntry {
     pub name: PackageName,
 }
 
 /// A package pinned to a specific version via nix-versions.
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PinnedPackageEntry {
     pub name: PackageName,
     pub version: PackageVersion,
@@ -171,6 +174,35 @@ resolvedAttr: "go_1_21"
 
         assert!(second.resolved_commit.is_none());
         assert!(second.resolved_attr.is_none());
+    }
+
+    #[test]
+    fn rejects_misspelled_channel_key_at_parse_time() {
+        let yaml = r#"
+stabel:
+  - name: bash
+"#;
+
+        let result = serde_yaml::from_str::<Package>(yaml);
+
+        let message = result.unwrap_err().to_string();
+        assert!(
+            message.contains("unknown field") && message.contains("stabel"),
+            "got: {message}"
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_field_on_package_entry() {
+        let yaml = r#"
+name: bash
+versoin: "1.0"
+"#;
+
+        let result = serde_yaml::from_str::<PackageEntry>(yaml);
+
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("unknown field"), "got: {message}");
     }
 
     #[test]
