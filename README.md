@@ -140,6 +140,9 @@ devShell:
         value: "true"
 ```
 
+`devShell.package` is optional; omit it entirely for a shell built only
+from `env`, `task`, or `shellHook` (e.g. `devShell: {shellHook: [...]}`).
+
 ### Enter the Development Environment
 
 Activate your configured environment:

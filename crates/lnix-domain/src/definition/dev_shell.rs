@@ -35,6 +35,10 @@ pub struct DevShell {
     #[serde(default)]
     pub docker: Option<DockerContainerConfig>,
 
+    /// Packages requested for the dev shell. Defaults to empty so a
+    /// `devShell` built only from `env` / `task` / `shellHook` does not
+    /// need an empty `package: {}` placeholder.
+    #[serde(default)]
     pub package: Package,
 
     #[serde(default)]
@@ -94,6 +98,22 @@ devShell:
         assert!(config.dev_shell.task.is_none());
         assert!(config.dev_shell.test.is_empty());
         assert!(config.dev_shell.shell_alias.is_empty());
+    }
+
+    #[test]
+    fn package_section_is_optional_when_only_shell_hook_is_set() {
+        let yaml = r#"
+devShell:
+  shellHook:
+    - echo hi
+"#;
+
+        let config: DevShellDefinition = serde_yaml::from_str(yaml).unwrap();
+
+        assert!(config.dev_shell.package.stable.is_empty());
+        assert!(config.dev_shell.package.unstable.is_empty());
+        assert!(config.dev_shell.package.pinned.is_empty());
+        assert_eq!(config.dev_shell.shell_hook, vec!["echo hi".to_string()]);
     }
 
     #[test]

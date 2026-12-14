@@ -133,6 +133,21 @@ mod tests {
     }
 
     #[test]
+    fn omitted_package_section_succeeds_without_evaluating() {
+        let m = Mocks::with_config(config_from_yaml("devShell:\n  shellHook:\n    - echo hi\n"));
+
+        let code = lint(&m.deps(), false, None).unwrap();
+
+        assert_eq!(code, 0);
+        assert!(
+            m.reporter
+                .events()
+                .iter()
+                .any(|e| matches!(e, UseCaseEvent::NoPackagesToValidate))
+        );
+    }
+
+    #[test]
     fn all_valid_packages_report_success_with_count() {
         let m = Mocks::with_config(config_from_yaml(
             "devShell:\n  package:\n    stable:\n      - name: hello\n    unstable:\n      - name: vim\n",

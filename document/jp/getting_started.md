@@ -82,6 +82,10 @@ devShell:
 
 Nixの構文を覚える必要はありません。YAMLだけです。
 
+`devShell` は `env` / `task` / `shellHook` だけでも構成できます。
+
+`env` / `task` / `shellHook` だけの構成では、`package` セクションを省略できます。
+
 ## 環境をカスタマイズする
 
 Pythonプロジェクトを始めるとしましょう。パッケージマネージャには [uv](https://docs.astral.sh/uv/) を使います。`lazynix.yaml` を開いて、内容を次のように書き換えます:

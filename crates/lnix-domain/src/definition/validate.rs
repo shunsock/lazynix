@@ -193,6 +193,15 @@ mod tests {
         );
     }
 
+    #[test]
+    fn reports_no_packages_as_diagnostic_when_package_section_is_omitted() {
+        let config = parse(r#"devShell: {shellHook: ["echo hi"]}"#);
+        assert_eq!(
+            validate_config(&config).unwrap(),
+            vec![Diagnostic::NoPackages]
+        );
+    }
+
     fn escape_yaml(v: &str) -> String {
         v.replace('\\', "\\\\")
             .replace('"', "\\\"")

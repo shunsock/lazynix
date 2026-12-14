@@ -6,7 +6,7 @@ use crate::values::{PackageName, PackageVersion};
 ///
 /// `deny_unknown_fields` prevents a misspelled channel key (e.g.
 /// `stabel:`) from silently resolving to zero packages.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Package {
     #[serde(default)]

@@ -82,6 +82,9 @@ This is the entire configuration. Let's break down what each field means:
 
 There is no Nix syntax to learn --- just YAML.
 
+The entire `package` section is optional. Omit it for a `devShell`
+built only from `env`, `task`, or `shellHook`.
+
 ## Customizing Your Environment
 
 Suppose you are starting a Python project with [uv](https://docs.astral.sh/uv/) as the package manager. Open `lazynix.yaml` and replace its contents:
