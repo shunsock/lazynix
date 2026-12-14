@@ -24,6 +24,9 @@ pub enum UseCaseEvent {
     },
     GeneratingFlake,
     FlakeGenerated,
+    GitIntentToAddApplied {
+        paths: Vec<String>,
+    },
     UpdatingLock,
     LockUpdated,
     LockUpdateSkipped,

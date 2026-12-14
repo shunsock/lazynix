@@ -3,6 +3,7 @@
 use crate::deps::Deps;
 use crate::error::ApplicationError;
 use crate::event::UseCaseEvent;
+use crate::pipeline::track_generated_flake_with_git;
 
 /// Writes the starter `lazynix.yaml` and `flake.nix`.
 ///
@@ -23,6 +24,7 @@ pub fn init(d: &Deps, force: bool) -> Result<i32, ApplicationError> {
 
     d.scaffolder.write_config_template()?;
     d.scaffolder.write_flake_template()?;
+    track_generated_flake_with_git(d);
 
     d.reporter.report(&UseCaseEvent::ProjectInitialized {
         config_path: d.scaffolder.config_path_display(),
@@ -50,6 +52,15 @@ mod tests {
             UseCaseEvent::ProjectInitialized { config_path, flake_path }
             if config_path == "./lazynix.yaml" && flake_path == "./flake.nix"
         )));
+    }
+
+    #[test]
+    fn tracks_the_generated_flake_with_git() {
+        let m = Mocks::with_missing_config();
+
+        init(&m.deps(), false).unwrap();
+
+        assert_eq!(m.git_working_tree.calls(), 1);
     }
 
     #[test]

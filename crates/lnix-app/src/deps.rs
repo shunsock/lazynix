@@ -8,7 +8,7 @@
 
 use crate::reporter::ReporterPort;
 use lnix_domain::interface::gateway::{
-    DockerContainerRunner, NixEvaluator, NixRunner, VersionResolver,
+    DockerContainerRunner, GitWorkingTree, NixEvaluator, NixRunner, VersionResolver,
 };
 use lnix_domain::interface::persistence::{
     ConfigRepository, EnvFilePresenceChecker, FlakeReader, FlakeWriter, ProjectScaffolder,
@@ -23,6 +23,9 @@ pub struct Deps<'a> {
     pub repo: &'a dyn ConfigRepository,
     /// Persists rendered `flake.nix` content.
     pub flake_writer: &'a dyn FlakeWriter,
+    /// Registers a newly written `flake.nix`/`flake.lock` with Git so
+    /// Nix can read them inside a fresh work tree.
+    pub git_working_tree: &'a dyn GitWorkingTree,
     /// Recovers pinned `(commit, attr)` from the existing `flake.nix`.
     pub flake_reader: &'a dyn FlakeReader,
     /// Checks dotenv files referenced by the config exist.

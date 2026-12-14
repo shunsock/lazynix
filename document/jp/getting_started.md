@@ -59,6 +59,12 @@ lnix init
 - `lazynix.yaml` --- 環境設定ファイル。編集するのはこのファイルだけです。
 - `flake.nix` --- 生成されたNix flake。LazyNixが自動管理します。
 
+LazyNixはGitリポジトリの中でも動作します。`flake.nix` を書き出した直後に `git add --intent-to-add` を実行し、`flake.lock` が存在する場合は `git add --intent-to-add` を `flake.lock` にも実行します。
+
+Nixは、Gitの作業ツリーの中でGitがまだ追跡していないファイルの読み込みを拒否します。`git add --intent-to-add` の実行がないと、`init` の直後に初めて実行する `lnix develop` や `lnix run` が「is not tracked by Git」というエラーで失敗します。
+
+Gitリポジトリの外で実行した場合、または `flake.nix` や `flake.lock` がすでに追跡済みの場合、`git add --intent-to-add` の実行は何もしません。
+
 生成された `lazynix.yaml` を見てみましょう:
 
 ```yaml
