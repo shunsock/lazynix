@@ -60,9 +60,10 @@ pub fn diagnose_docker_unmounted_host_paths(config: &DevShellDefinition) -> Vec<
     let mut diagnostics = Vec::new();
 
     if let Some(env) = &config.dev_shell.env {
-        for path in &env.dotenv {
+        for entry in &env.dotenv {
+            let path = entry.path();
             if path_escapes_project_workspace(path) {
-                diagnostics.push(Diagnostic::DockerUnmountedDotenvPath(path.clone()));
+                diagnostics.push(Diagnostic::DockerUnmountedDotenvPath(path.to_string()));
             }
         }
     }
@@ -355,6 +356,28 @@ devShell:
                 Diagnostic::DockerUnmountedShellAliasPath("$HOME/.aliases".to_string()),
                 Diagnostic::DockerUnmountedShellAliasPath("/etc/aliases.sh".to_string()),
             ]
+        );
+    }
+
+    #[test]
+    fn diagnoses_unmounted_path_on_explicit_optional_dotenv_entry() {
+        let yaml = r#"
+devShell:
+  package:
+    stable:
+      - name: bash
+  env:
+    dotenv:
+      - path: ~/.secrets.env
+        optional: true
+"#;
+        let config = parse(yaml);
+
+        assert_eq!(
+            diagnose_docker_unmounted_host_paths(&config),
+            vec![Diagnostic::DockerUnmountedDotenvPath(
+                "~/.secrets.env".to_string()
+            )]
         );
     }
 }
