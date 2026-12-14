@@ -1,4 +1,34 @@
-//! Task-command assembly: CLI-argument interpolation.
+//! Task-command assembly: CLI-argument interpolation and discovery.
+
+use std::collections::HashMap;
+
+use crate::definition::TaskDef;
+use crate::values::TaskName;
+
+/// A task's name and description, as surfaced for discovery (`lnix
+/// task` with no name, and the "not found" error's suggestion list).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskSummary {
+    pub name: TaskName,
+    pub description: Option<String>,
+}
+
+/// Lists `tasks` sorted by name.
+///
+/// `HashMap` iteration order is unspecified, so discovery output
+/// would otherwise vary between runs on the same config; sorting
+/// makes it deterministic.
+pub fn list_tasks(tasks: &HashMap<TaskName, TaskDef>) -> Vec<TaskSummary> {
+    let mut summaries: Vec<TaskSummary> = tasks
+        .iter()
+        .map(|(name, def)| TaskSummary {
+            name: name.clone(),
+            description: def.description.clone(),
+        })
+        .collect();
+    summaries.sort_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
+    summaries
+}
 
 /// Interpolates CLI arguments into command templates
 ///
@@ -63,6 +93,56 @@ fn quote_posix(arg: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn task_def(description: Option<&str>) -> TaskDef {
+        TaskDef {
+            description: description.map(str::to_string),
+            commands: vec!["echo hi".to_string()],
+        }
+    }
+
+    #[test]
+    fn list_tasks_sorts_by_name() {
+        let mut tasks = HashMap::new();
+        tasks.insert("zeta".parse().unwrap(), task_def(None));
+        tasks.insert("alpha".parse().unwrap(), task_def(Some("first")));
+        tasks.insert("mid".parse().unwrap(), task_def(None));
+
+        let summaries = list_tasks(&tasks);
+
+        let names: Vec<&str> = summaries.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, vec!["alpha", "mid", "zeta"]);
+    }
+
+    #[test]
+    fn list_tasks_preserves_each_descriptions() {
+        let mut tasks = HashMap::new();
+        tasks.insert("build".parse().unwrap(), task_def(Some("Compile")));
+        tasks.insert("clean".parse().unwrap(), task_def(None));
+
+        let summaries = list_tasks(&tasks);
+
+        assert_eq!(
+            summaries,
+            vec![
+                TaskSummary {
+                    name: "build".parse().unwrap(),
+                    description: Some("Compile".to_string()),
+                },
+                TaskSummary {
+                    name: "clean".parse().unwrap(),
+                    description: None,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn list_tasks_on_empty_map_is_empty() {
+        let tasks: HashMap<TaskName, TaskDef> = HashMap::new();
+
+        assert!(list_tasks(&tasks).is_empty());
+    }
 
     #[test]
     fn test_interpolate_with_placeholder() {

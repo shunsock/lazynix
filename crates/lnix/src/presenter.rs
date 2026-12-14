@@ -13,7 +13,7 @@
 //! (persistence, gateway) target domain ports and live in `lnix-infra`.
 
 use lnix_app::{ReporterPort, UseCaseEvent};
-use lnix_domain::{format_validation_result, format_validation_result_verbose};
+use lnix_domain::{TaskSummary, format_validation_result, format_validation_result_verbose};
 
 pub struct TerminalPresenter;
 
@@ -84,6 +84,7 @@ fn render_event(event: &UseCaseEvent) -> Vec<String> {
             lines.push(String::new());
             lines
         }
+        UseCaseEvent::TaskList(tasks) => render_task_list(tasks),
         UseCaseEvent::NoPackagesToValidate => vec!["No packages to validate.".to_string()],
         UseCaseEvent::ValidationReport { result, verbose } => {
             let text = if *verbose {
@@ -111,6 +112,30 @@ fn render_event(event: &UseCaseEvent) -> Vec<String> {
             vec![String::new(), "Running tests...".to_string()]
         }
     }
+}
+
+/// Renders the tasks declared in `lazynix.yaml`, sorted by name, with
+/// their descriptions aligned in a column.
+fn render_task_list(tasks: &[TaskSummary]) -> Vec<String> {
+    if tasks.is_empty() {
+        return vec!["No tasks defined in lazynix.yaml.".to_string()];
+    }
+
+    let name_width = tasks
+        .iter()
+        .map(|t| t.name.as_str().len())
+        .max()
+        .unwrap_or(0);
+    let mut lines = vec!["Available tasks:".to_string()];
+    for t in tasks {
+        match t.description.as_deref() {
+            Some(desc) if !desc.is_empty() => {
+                lines.push(format!("  {:name_width$}  {desc}", t.name.as_str()));
+            }
+            _ => lines.push(format!("  {}", t.name)),
+        }
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -271,6 +296,36 @@ mod tests {
         assert_eq!(
             render_event(&event),
             vec!["Running task: build".to_string(), String::new()]
+        );
+    }
+
+    #[test]
+    fn renders_task_list_sorted_with_aligned_descriptions() {
+        let event = UseCaseEvent::TaskList(vec![
+            TaskSummary {
+                name: "build".parse().unwrap(),
+                description: Some("Compile everything".to_string()),
+            },
+            TaskSummary {
+                name: "zz".parse().unwrap(),
+                description: None,
+            },
+        ]);
+        assert_eq!(
+            render_event(&event),
+            vec![
+                "Available tasks:".to_string(),
+                "  build  Compile everything".to_string(),
+                "  zz".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn renders_task_list_empty_message_when_no_tasks() {
+        assert_eq!(
+            render_event(&UseCaseEvent::TaskList(Vec::new())),
+            vec!["No tasks defined in lazynix.yaml.".to_string()]
         );
     }
 
