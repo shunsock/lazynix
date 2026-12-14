@@ -158,6 +158,28 @@ lnix generate
 
 This reads your `lazynix.yaml`, writes the resulting `flake.nix`, and exits. When your configuration has no `pinned` packages, `generate` runs entirely offline — it never spawns a Nix subprocess, so it works even without Nix installed.
 
+### Checking flake.nix Is Up To Date
+
+A team sharing a repository can forget to regenerate and commit `flake.nix` after editing `lazynix.yaml`, so `flake.nix` drifts from what the config would actually produce. `lnix generate --check` renders `flake.nix` in memory, compares it against the file on disk, and never writes:
+
+```bash
+lnix generate --check
+```
+
+It exits `0` when the two match, and `1` with a message naming the first differing lines when `flake.nix` is stale or missing — exactly the signal a CI job needs to fail the pull request. Pinned packages are resolved the same way a regular `generate` resolves them, so a `--check` run that hits the `flake.nix` cache makes no network call either.
+
+Add it as a CI job so nobody can merge a `lazynix.yaml` edit without the matching `flake.nix`:
+
+```yaml
+jobs:
+  check-flake:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: nix run github:shunsock/lazynix -- generate --check
+```
+
 ## Running Commands
 
 Sometimes you do not need a full interactive shell. You just want to run a single command inside the environment. That is what `lnix run` is for:

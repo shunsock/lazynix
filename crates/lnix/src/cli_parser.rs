@@ -49,7 +49,12 @@ pub enum Commands {
     Update,
 
     /// Generate flake.nix from lazynix.yaml without entering the shell
-    Generate,
+    Generate {
+        /// Compare the rendered output against the existing flake.nix
+        /// instead of writing it; exits non-zero when missing or stale
+        #[arg(long)]
+        check: bool,
+    },
 
     /// Generate flake.nix from lazynix.yaml and enter development shell
     Develop {

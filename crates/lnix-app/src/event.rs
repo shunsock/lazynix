@@ -58,6 +58,11 @@ pub enum UseCaseEvent {
     },
     SearchResults(String),
     EnteringTestRun,
+    FlakeCheckUpToDate,
+    FlakeCheckOutOfDate {
+        diff: String,
+    },
+    FlakeCheckMissing,
 }
 
 #[cfg(test)]

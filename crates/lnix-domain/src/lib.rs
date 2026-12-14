@@ -33,6 +33,7 @@ pub use error::{
 };
 pub use interface::gateway::{DockerContainerRunner, GitTrackOutcome, GitWorkingTree};
 pub use interface::persistence::{FlakeReader, FlakeWriter};
+pub use service::diff::summarize_line_diff;
 pub use service::docker_runtime::{
     BuiltNixDockerArchive, DOCKER_DEVSHELL_DEFAULT_TAG, DOCKER_DEVSHELL_IMAGE_NAME,
     DOCKER_FLAKE_PACKAGE_INSTALLABLE, DockerContainerCommandMode, DockerRunInvocationPlan,

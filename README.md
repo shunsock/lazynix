@@ -175,6 +175,37 @@ lnix generate
 
 Handy for CI validation, applying edits to `lazynix.yaml`, or preparing to migrate to Pure Nix. When no pinned packages are configured, this runs fully offline without invoking Nix.
 
+### ✅ Check `flake.nix` Is Up To Date (CI)
+
+`lnix generate --check` renders `flake.nix` in memory and compares it against the file on disk, without writing anything. It exits `0` when they match and `1` when `flake.nix` is missing or stale, so a CI job can fail a pull request where someone edited `lazynix.yaml` but forgot to regenerate and commit `flake.nix`:
+
+```bash
+lnix generate --check
+```
+
+```text
+✗ flake.nix is out of date with lazynix.yaml
+  run `lnix generate` to regenerate it
+
+  line 12:
+    expected: buildInputs = [ pkgs.bash pkgs.vim ];
+    actual:   buildInputs = [ pkgs.bash ];
+```
+
+Pinned packages are resolved the same way as a regular `generate`: the existing `flake.nix` is read as the resolution cache first, so a cached `--check` run makes no network call either.
+
+A minimal GitHub Actions job:
+
+```yaml
+jobs:
+  check-flake:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: nix run github:shunsock/lazynix -- generate --check
+```
+
 ## Commands Reference
 
 LazyNix ships nine subcommands. All commands accept the global flags
@@ -184,7 +215,7 @@ described below.
 |-----------|-------------|-------|
 | `init` | Create `lazynix.yaml` and `flake.nix` from templates | `--force` (`-f`) — overwrite existing files |
 | `update` | Update `flake.lock` without entering a shell | — |
-| `generate` | Regenerate `flake.nix` from `lazynix.yaml` without entering the shell | — |
+| `generate` | Regenerate `flake.nix` from `lazynix.yaml` without entering the shell | `--check` (compare against the existing `flake.nix` instead of writing; exits `1` when missing or stale) |
 | `develop` | Generate `flake.nix` and enter development shell | `--update` (update `flake.lock` first), `--docker`, `--nix` |
 | `run [--] <command>...` | Run a single command inside the dev environment | `--update`, `--no-regen` (skip regenerating `flake.nix`), `--docker`, `--nix` |
 | `test` | Run test commands defined under `devShell.test:` | `--update`, `--docker`, `--nix` |
@@ -202,6 +233,8 @@ described below.
 ### Exit Codes and Notes
 
 - `lint` exits with code `1` when any package fails validation, otherwise `0`.
+- `generate --check` exits with code `1` when `flake.nix` is missing or out of
+  date, otherwise `0`; it never writes `flake.nix`.
 - `run`, `task`, and `test` propagate the exit code of the underlying
   child process.
 - `lint` validates `stable`, `unstable`, and `pinned` packages. For

@@ -117,6 +117,33 @@ pub(crate) fn track_generated_flake_with_git(deps: &Deps) {
     }
 }
 
+/// Renders the loaded config and compares it against the `flake.nix`
+/// already on disk, without writing anything.
+///
+/// Returns exit code `0` when the rendered output matches the file
+/// byte-for-byte, and `1` when the file is missing or out of date —
+/// the shape `lnix generate --check` needs to fail a CI job when
+/// `lazynix.yaml` was edited but `flake.nix` was not regenerated.
+pub(crate) fn check_flake(deps: &Deps, loaded: &LoadedConfig) -> Result<i32, ApplicationError> {
+    let rendered = render_flake(&loaded.config, loaded.override_url.as_deref());
+    match deps.flake_reader.read_raw()? {
+        None => {
+            deps.reporter.report(&UseCaseEvent::FlakeCheckMissing);
+            Ok(1)
+        }
+        Some(existing) if existing == rendered => {
+            deps.reporter.report(&UseCaseEvent::FlakeCheckUpToDate);
+            Ok(0)
+        }
+        Some(existing) => {
+            let diff = lnix_domain::summarize_line_diff(&rendered, &existing);
+            deps.reporter
+                .report(&UseCaseEvent::FlakeCheckOutOfDate { diff });
+            Ok(1)
+        }
+    }
+}
+
 /// Updates `flake.lock` when requested, or reports that it was skipped.
 pub(crate) fn maybe_update_lock(deps: &Deps, update_lock: bool) -> Result<(), ApplicationError> {
     if update_lock {
@@ -324,5 +351,71 @@ mod tests {
             ("rust".parse().unwrap(), "1.70.0".parse().unwrap()),
         ];
         assert_eq!(m.flake_reader.pinned_keys_calls(), vec![expected]);
+    }
+
+    fn loaded_from(config: DevShellDefinition) -> LoadedConfig {
+        LoadedConfig {
+            config,
+            override_url: None,
+        }
+    }
+
+    #[test]
+    fn check_flake_reports_up_to_date_and_returns_zero_when_identical() {
+        let config = config_from_yaml("devShell:\n  package:\n    stable:\n      - name: bash\n");
+        let rendered = render_flake(&config, None);
+        let m = Mocks::with_config(config.clone())
+            .with_flake_reader(MockFlakeReader::empty().with_raw(rendered));
+
+        let code = check_flake(&m.deps(), &loaded_from(config)).unwrap();
+
+        assert_eq!(code, 0);
+        assert!(
+            m.reporter
+                .events()
+                .contains(&UseCaseEvent::FlakeCheckUpToDate)
+        );
+    }
+
+    #[test]
+    fn check_flake_reports_missing_and_returns_one_when_no_flake_exists() {
+        let config = config_from_yaml("devShell:\n  package:\n    stable:\n      - name: bash\n");
+        let m = Mocks::with_config(config.clone()).with_flake_reader(MockFlakeReader::empty());
+
+        let code = check_flake(&m.deps(), &loaded_from(config)).unwrap();
+
+        assert_eq!(code, 1);
+        assert!(
+            m.reporter
+                .events()
+                .contains(&UseCaseEvent::FlakeCheckMissing)
+        );
+    }
+
+    #[test]
+    fn check_flake_reports_out_of_date_with_a_diff_and_returns_one() {
+        let config = config_from_yaml("devShell:\n  package:\n    stable:\n      - name: bash\n");
+        let m = Mocks::with_config(config.clone())
+            .with_flake_reader(MockFlakeReader::empty().with_raw("stale contents\n"));
+
+        let code = check_flake(&m.deps(), &loaded_from(config)).unwrap();
+
+        assert_eq!(code, 1);
+        let diff = m.reporter.events().into_iter().find_map(|e| match e {
+            UseCaseEvent::FlakeCheckOutOfDate { diff } => Some(diff),
+            _ => None,
+        });
+        assert!(diff.is_some_and(|d| !d.is_empty()));
+    }
+
+    #[test]
+    fn check_flake_never_writes_the_flake_file() {
+        let config = config_from_yaml("devShell:\n  package:\n    stable:\n      - name: bash\n");
+        let m = Mocks::with_config(config.clone())
+            .with_flake_reader(MockFlakeReader::empty().with_raw("stale contents\n"));
+
+        check_flake(&m.deps(), &loaded_from(config)).unwrap();
+
+        assert!(m.flake_writer.written().is_none());
     }
 }
