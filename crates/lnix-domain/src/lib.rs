@@ -24,7 +24,7 @@ pub mod service;
 
 pub use definition::{
     DevShell, DevShellDefinition, DevShellRuntime, DevShellRuntimeOverride, DockerContainerConfig,
-    Env, EnvVar, Package, PackageEntry, PinnedPackageEntry, Settings, TaskDef,
+    DotenvEntry, Env, EnvVar, Package, PackageEntry, PinnedPackageEntry, Settings, TaskDef,
     diagnose_docker_unmounted_host_paths, resolve_effective_dev_shell_runtime, validate_config,
 };
 pub use error::{

@@ -45,8 +45,9 @@ devShell:
   # See documentation: README.md "Configure Your Environment"
   # env:
   #   dotenv:
-  #     - .env              # Load from .env file
-  #     - .env.local        # Load and override with .env.local (gitignore recommended)
+  #     - .env                    # Required: load fails if this file is missing
+  #     - path: .env.local        # Optional: skipped when absent (gitignore this file)
+  #       optional: true
   #   envvar:
   #     - name: PYTHONPATH
   #       value: ./src

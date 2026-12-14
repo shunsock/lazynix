@@ -333,7 +333,8 @@ devShell:
   env:
     dotenv:
       - .env
-      - .env.local
+      - path: .env.local
+        optional: true
 
     envvar:
       - name: PYTHONPATH
@@ -342,7 +343,7 @@ devShell:
         value: info
 ```
 
-- **`env.dotenv`** --- 読み込む `.env` ファイルのリストです。順番に読み込まれ、後のファイルが前のファイルを上書きします。gitignore 対象の `.env.local` で、コミットした `.env` の値を上書きできます。
+- **`env.dotenv`** --- 読み込む `.env` ファイルのリストです。順番に読み込まれ、後のファイルが前のファイルを上書きします。gitignore 対象の `.env.local` で、コミットした `.env` の値を上書きできます。文字列だけの項目は必須です。ファイルが無いと検証エラーになります。ファイルが無くてもよい場合は `{path, optional: true}` の形式を使います。
 - **`env.envvar`** --- `lazynix.yaml` に直接定義する変数で、それぞれ `name` と `value` を持ちます。全開発者で共通の値で、`.env` ファイルにする必要のない値に使います。
 
 両方の値は同じ環境に反映されます。ただし、反映のタイミングはコマンドによって異なります。`lnix develop`・`lnix run`・`lnix test` は実行前に `flake.nix` を再生成します。そのため最新の `env` が反映されます。`lnix run --no-regen` は再生成をスキップします。`lnix task` も `flake.nix` を再生成しません。どちらの場合も、先に `lnix generate` を実行してから使ってください。

@@ -110,7 +110,7 @@ DevShellDefinition
         │     ├── unstable: Vec<PackageEntry>              # { name: PackageName }
         │     └── pinned:   Vec<PinnedPackageEntry>        # { name, version, resolvedCommit?, resolvedAttr? }
         ├── shellHook:   Vec<String>
-        ├── env:         Option<Env>                       # { dotenv: Vec<String>, envvar: Vec<EnvVar> }
+        ├── env:         Option<Env>                       # { dotenv: Vec<DotenvEntry>, envvar: Vec<EnvVar> }
         ├── test:        Vec<String>
         ├── task:        Option<HashMap<TaskName, TaskDef>>
         └── shellAlias:  Vec<String>                       # files whose alias definitions are loaded
@@ -135,7 +135,7 @@ Two outcomes are possible:
 
 Additional invariants are enforced elsewhere:
 
-- `pipeline::validate_env_files` fails when `env.dotenv` references a file that does not exist.
+- `pipeline::validate_env_files` fails when a required `env.dotenv` entry references a file that does not exist; entries marked `optional: true` are skipped instead.
 - Value-object parsers (`PackageName`, `PackageVersion`, `TaskName`, `EnvVarName`) reject syntactically invalid input at parse time, which also serves as the shell-injection guard for anything that eventually flows into a generated Nix expression or a spawned subprocess.
 
 ## Data Flow
