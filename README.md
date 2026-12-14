@@ -188,7 +188,7 @@ described below.
 | `develop` | Generate `flake.nix` and enter development shell | `--update` (update `flake.lock` first), `--docker`, `--nix` |
 | `run [--] <command>...` | Run a single command inside the dev environment | `--update`, `--no-regen` (skip regenerating `flake.nix`), `--docker`, `--nix` |
 | `test` | Run test commands defined under `devShell.test:` | `--update`, `--docker`, `--nix` |
-| `task <name> [args...]` | Run a named task from `devShell.task:`; trailing args expand into `{{.CLI_ARGS}}` | `--docker`, `--nix` |
+| `task [name] [args...]` | Run a named task from `devShell.task:`; trailing args expand into `{{.CLI_ARGS}}`. Omit `name` (or pass `--list`) to print the available tasks and their descriptions | `--list` (print tasks without running one), `--docker`, `--nix` |
 | `lint` | Validate every declared package (stable + unstable + pinned) via `nix eval`, and verify pinned versions can still be resolved | `--verbose` (`-v`), `--arch <target>` |
 | `search <package>` | Look up available versions via `nix-versions` | `--version <semver>` (`-v`), `--json` (`-j`), `--one` (`-1`) |
 
@@ -366,6 +366,16 @@ lnix task fmt
 lnix task review tests/test_api.py::test_auth   # expands into {{.CLI_ARGS}}
 lnix test
 ```
+
+Run `lnix task` with no name (or `lnix task --list`) to print the available tasks sorted by name, together with their descriptions, without reading any Nix state:
+
+```text
+Available tasks:
+  fmt      Format Python sources
+  review   Run a specific pytest, forwarded via CLI_ARGS
+```
+
+`lnix task <typo>` includes the same list in its error message, so a misspelled task name is easy to correct.
 
 ### 🐳 Docker Isolation
 

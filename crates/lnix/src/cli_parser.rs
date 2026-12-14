@@ -89,13 +89,17 @@ pub enum Commands {
         runtime: RuntimeSelectionArgs,
     },
 
-    /// Run a task defined in lazynix.yaml
+    /// Run a task defined in lazynix.yaml, or list available tasks
     Task {
         #[command(flatten)]
         runtime: RuntimeSelectionArgs,
 
-        /// Name of the task to run
-        task_name: String,
+        /// Name of the task to run; omit to list available tasks
+        task_name: Option<String>,
+
+        /// List available tasks without running one
+        #[arg(long)]
+        list: bool,
 
         /// Arguments to pass to the task
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]

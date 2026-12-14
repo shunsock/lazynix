@@ -204,6 +204,17 @@ lnix task fmt
 
 Tasks run sequentially inside the development environment, so all your declared packages are available.
 
+Forgot which tasks exist? Run `lnix task` with no name (or `lnix task --list`) to print every declared task, sorted by name, with its description, without entering the Nix shell:
+
+```text
+$ lnix task
+Available tasks:
+  fmt    Format code
+  test   Run the test suite
+```
+
+A typo'd task name also lists every declared task in its error message, e.g. `lnix task tset` lists `fmt` and `test`.
+
 ## Running Tests
 
 If your project has test commands, you can define them directly in `lazynix.yaml` using the `test` field:

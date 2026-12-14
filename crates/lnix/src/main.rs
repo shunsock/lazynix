@@ -60,8 +60,12 @@ fn route(command: Commands, d: &Deps) -> Result<i32, ApplicationError> {
         Commands::Task {
             runtime,
             task_name,
+            list,
             args,
-        } => lnix_app::task(d, &task_name, &args, to_runtime_override(runtime)),
+        } => {
+            let name = if list { None } else { task_name.as_deref() };
+            lnix_app::task(d, name, &args, to_runtime_override(runtime))
+        }
         Commands::Lint { verbose, arch } => lnix_app::lint(d, verbose, arch.as_deref()),
         Commands::Search {
             package_name,

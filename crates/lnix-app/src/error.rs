@@ -42,8 +42,8 @@ pub enum ApplicationError {
     #[error("No tasks defined in lazynix.yaml")]
     NoTasksDefined,
 
-    #[error("Task '{0}' not found in lazynix.yaml")]
-    TaskNotFound(String),
+    #[error("Task '{name}' not found in lazynix.yaml. Available tasks: {available}")]
+    TaskNotFound { name: String, available: String },
 
     #[error("command arguments cannot be empty")]
     EmptyRunCommand,
@@ -55,39 +55,30 @@ mod tests {
 
     #[test]
     fn lifts_config_error_preserving_message() {
-        // Arrange
         let source = ConfigError::NotFound("/repo".to_string());
 
-        // Act
         let lifted: ApplicationError = source.into();
 
-        // Assert
         assert!(matches!(lifted, ApplicationError::Config(_)));
         assert_eq!(lifted.to_string(), "lazynix.yaml not found in /repo");
     }
 
     #[test]
     fn lifts_flake_error_preserving_message() {
-        // Arrange
         let source = FlakeError::Write(std::io::Error::other("disk full"));
 
-        // Act
         let lifted: ApplicationError = source.into();
 
-        // Assert
         assert!(matches!(lifted, ApplicationError::Flake(_)));
         assert_eq!(lifted.to_string(), "Failed to write flake.nix: disk full");
     }
 
     #[test]
     fn lifts_nix_error_preserving_message() {
-        // Arrange
         let source = NixError::NonZeroExit(2);
 
-        // Act
         let lifted: ApplicationError = source.into();
 
-        // Assert
         assert!(matches!(lifted, ApplicationError::Nix(_)));
         assert_eq!(lifted.to_string(), "Nix command exited with status 2");
     }
