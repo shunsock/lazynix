@@ -343,6 +343,24 @@ Workflow:
    `flake.nix`, skipping the resolver call — the `flake.nix` **is**
    the cache. `lazynix.yaml` is never touched.
 
+#### ⚠️ Avoid declaring the same package more than once
+
+`buildInputs` ordering — not which section you wrote it in — decides
+which entry wins on `PATH` when the same package name appears more
+than once (e.g. pinned `go` *and* stable `go`, or two `pinned` entries
+for `go` at different versions). A pin declared alongside a
+same-named `stable`/`unstable` entry, or a second `pinned` entry for
+that name, can therefore be silently shadowed instead of taking
+effect. `lnix generate`/`develop`/`run`/`test`/`task` now print a
+warning diagnostic when this happens:
+
+```text
+Package 'go' is declared more than once (stable, pinned@1.21.13); buildInputs listing order, not your intent, decides which one wins on PATH
+```
+
+Remove the unwanted entry (or the duplicate `pinned` version) so only
+one declaration of the package remains.
+
 ### 🔤 Shell Aliases
 
 Alias definitions can be sourced from external files via
