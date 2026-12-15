@@ -336,17 +336,23 @@ LazyNix supports an optional `lazynix-settings.yaml` file for system-level custo
 **When to use settings:**
 - Override nixpkgs versions (use older/newer packages)
 
-### 🎛️ Override Stable Nixpkgs
+### 🎛️ Override Nixpkgs Channels
 
-By default, LazyNix uses `nixos-26.05` for stable packages. You can override this in `lazynix-settings.yaml`:
+By default, LazyNix uses `nixos-26.05` for stable packages and
+`nixos-unstable` for unstable packages. Each channel can be
+overridden independently in `lazynix-settings.yaml`, e.g. to pin a
+fork or a different branch:
 
 ```yaml
 # lazynix-settings.yaml
 override-stable-package: "github:myorg/nixpkgs/custom-branch"
+override-unstable-package: "github:myorg/nixpkgs/custom-unstable"
 ```
 
-`override-stable-package` only affects the **stable** channel; the
-unstable channel is hardcoded to `github:NixOS/nixpkgs/nixos-unstable`.
+Both settings are optional and independent: setting one does not
+affect the other, and both also apply to the Docker image
+(`packages.docker`), which imports the same `nixpkgs` /
+`nixpkgs-unstable` flake inputs.
 
 ### 📌 Version Pinning
 

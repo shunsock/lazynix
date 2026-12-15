@@ -21,10 +21,17 @@ use shell_hook::{SHARED_SHELL_HOOK_SCRIPT_BINDING, render_shared_shell_hook_let_
 /// Default stable nixpkgs revision, used unless overridden by settings.
 const DEFAULT_STABLE_URL: &str = "github:NixOS/nixpkgs/nixos-26.05";
 
-fn render_inputs_section(stable_url: &str, resolved: &[&crate::PinnedPackageEntry]) -> String {
+/// Default unstable nixpkgs revision, used unless overridden by settings.
+const DEFAULT_UNSTABLE_URL: &str = "github:NixOS/nixpkgs/nixos-unstable";
+
+fn render_inputs_section(
+    stable_url: &str,
+    unstable_url: &str,
+    resolved: &[&crate::PinnedPackageEntry],
+) -> String {
     let mut lines = vec![
         format!("    nixpkgs.url = \"{}\";", stable_url),
-        "    nixpkgs-unstable.url = \"github:NixOS/nixpkgs/nixos-unstable\";".to_string(),
+        format!("    nixpkgs-unstable.url = \"{}\";", unstable_url),
         "    flake-utils.url = \"github:numtide/flake-utils\";".to_string(),
     ];
     let pinned_inputs = pinned::render_inputs(resolved);
@@ -61,13 +68,20 @@ fn render_let_section(
 /// Renders the `flake.nix` content for `config`, emitting both
 /// `devShells.default` and `packages.docker`.
 ///
-/// `override_stable_package` replaces the default stable nixpkgs input
-/// when provided (e.g. to pin a different channel or a fork).
-pub fn render_flake(config: &DevShellDefinition, override_stable_package: Option<&str>) -> String {
+/// `override_stable_package` and `override_unstable_package` replace
+/// the default stable/unstable nixpkgs inputs when provided (e.g. to
+/// pin a different channel or a fork); each is independent of the
+/// other.
+pub fn render_flake(
+    config: &DevShellDefinition,
+    override_stable_package: Option<&str>,
+    override_unstable_package: Option<&str>,
+) -> String {
     let stable_url = override_stable_package.unwrap_or(DEFAULT_STABLE_URL);
+    let unstable_url = override_unstable_package.unwrap_or(DEFAULT_UNSTABLE_URL);
     let resolved_pinned = pinned::collect_resolved(config);
 
-    let inputs_section = render_inputs_section(stable_url, &resolved_pinned);
+    let inputs_section = render_inputs_section(stable_url, unstable_url, &resolved_pinned);
     let pinned_output_params = pinned::render_output_params(&resolved_pinned);
     let let_section = render_let_section(config, &resolved_pinned);
     let build_inputs = render_build_inputs(config, &resolved_pinned);
@@ -119,9 +133,17 @@ mod tests {
 
     const BASIC: &str = "devShell:\n  package:\n    stable:\n      - name: bash\n";
 
-    fn render_from_yaml(yaml: &str, override_url: Option<&str>) -> String {
+    fn render_from_yaml(yaml: &str, override_stable_url: Option<&str>) -> String {
+        render_from_yaml_with_overrides(yaml, override_stable_url, None)
+    }
+
+    fn render_from_yaml_with_overrides(
+        yaml: &str,
+        override_stable_url: Option<&str>,
+        override_unstable_url: Option<&str>,
+    ) -> String {
         let config: DevShellDefinition = serde_yaml::from_str(yaml).unwrap();
-        render_flake(&config, override_url)
+        render_flake(&config, override_stable_url, override_unstable_url)
     }
 
     #[test]
@@ -139,6 +161,35 @@ mod tests {
         let flake = render_from_yaml(BASIC, None);
 
         assert!(flake.contains("nixpkgs.url = \"github:NixOS/nixpkgs/nixos-26.05\";"));
+    }
+
+    #[test]
+    fn uses_override_unstable_url_when_provided() {
+        let custom_url = "github:myorg/nixpkgs/custom-unstable";
+
+        let flake = render_from_yaml_with_overrides(BASIC, None, Some(custom_url));
+
+        assert!(flake.contains(&format!("nixpkgs-unstable.url = \"{}\";", custom_url)));
+        assert!(!flake.contains("nixpkgs-unstable.url = \"github:NixOS/nixpkgs/nixos-unstable\";"));
+        assert!(flake.contains("nixpkgs.url = \"github:NixOS/nixpkgs/nixos-26.05\";"));
+    }
+
+    #[test]
+    fn falls_back_to_default_unstable_url() {
+        let flake = render_from_yaml(BASIC, None);
+
+        assert!(flake.contains("nixpkgs-unstable.url = \"github:NixOS/nixpkgs/nixos-unstable\";"));
+    }
+
+    #[test]
+    fn stable_and_unstable_overrides_apply_independently() {
+        let stable_url = "github:myorg/nixpkgs/stable-fork";
+        let unstable_url = "github:myorg/nixpkgs/unstable-fork";
+
+        let flake = render_from_yaml_with_overrides(BASIC, Some(stable_url), Some(unstable_url));
+
+        assert!(flake.contains(&format!("nixpkgs.url = \"{}\";", stable_url)));
+        assert!(flake.contains(&format!("nixpkgs-unstable.url = \"{}\";", unstable_url)));
     }
 
     #[test]

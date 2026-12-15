@@ -172,7 +172,7 @@ mod tests {
     #[test]
     fn check_returns_zero_and_never_writes_when_flake_matches() {
         let config = config_from_yaml("devShell:\n  package:\n    stable:\n      - name: bash\n");
-        let rendered = lnix_domain::render_flake(&config, None);
+        let rendered = lnix_domain::render_flake(&config, None, None);
         let m = Mocks::with_config(config)
             .with_flake_reader(MockFlakeReader::empty().with_raw(rendered));
 
@@ -227,7 +227,7 @@ mod tests {
                 Some("cacecacecacecacecacecacecacecacecacecace".to_string());
             cached_config.dev_shell.package.pinned[0].resolved_attr =
                 Some("CACHED_ATTR".to_string());
-            lnix_domain::render_flake(&cached_config, None)
+            lnix_domain::render_flake(&cached_config, None, None)
         };
         let m = Mocks::with_config(config)
             .with_flake_reader(MockFlakeReader::new(cached).with_raw(rendered_with_cache));
