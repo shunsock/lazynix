@@ -11,8 +11,12 @@ use super::devbox::{self, ensure_success, version_resolution_error};
 use crate::process::run_capture;
 
 /// One entry of nix-versions' `--json` output.
+///
+/// CONSTRAINT: `version` must be nix-versions' own resolved value.
+/// REASON: the Devbox resolve API rejects a loose request like `3.11.x`.
 #[derive(Debug, Deserialize)]
 struct NixVersionEntry {
+    version: PackageVersion,
     installable: String,
 }
 
@@ -72,10 +76,15 @@ fn parse_installable(spec: &str, installable: &str) -> Result<ParsedInstallable,
 /// Separated from [`NixVersionsResolver::resolve`] so the parse →
 /// expand → assemble pipeline is testable without a subprocess, the
 /// same injectable shape as [`devbox`]'s `expand_with`.
+///
+/// Queries Devbox with `entry.version` (nix-versions' own resolved
+/// value) rather than the caller's original request: a loose request
+/// such as `3.11.x` or `18.x` resolves fine through nix-versions, but
+/// the Devbox resolve API only recognizes the concrete version it
+/// resolved to.
 fn assemble_resolved_version(
     spec: &str,
     name: &PackageName,
-    version: &PackageVersion,
     stdout: &str,
 ) -> Result<ResolvedVersion, NixError> {
     let entries: Vec<NixVersionEntry> = serde_json::from_str(stdout).map_err(|e| {
@@ -89,7 +98,7 @@ fn assemble_resolved_version(
     })?;
 
     let parsed = parse_installable(spec, &entry.installable)?;
-    let commit = devbox::expand_to_full_sha(spec, name, version, &parsed.commit)?;
+    let commit = devbox::expand_to_full_sha(spec, name, &entry.version, &parsed.commit)?;
     Ok(ResolvedVersion {
         commit,
         attr: parsed.attr,
@@ -109,7 +118,7 @@ impl VersionResolver for NixVersionsResolver {
         let captured = run_capture(command)?;
         ensure_success(&spec, &captured)?;
 
-        assemble_resolved_version(&spec, name, version, &captured.stdout)
+        assemble_resolved_version(&spec, name, &captured.stdout)
     }
 
     fn search(
@@ -173,13 +182,43 @@ mod tests {
     #[test]
     fn assembles_resolved_version_preserving_attr_through_expansion() {
         let name: PackageName = "go".parse().unwrap();
-        let version: PackageVersion = "1.21.13".parse().unwrap();
         let full = "5ed62751abf1dac19bf39d6ff8c07c8c37e81e0e";
-        let stdout = format!(r#"[{{"installable":"nixpkgs/{}#go_1_21"}}]"#, full);
+        let stdout = format!(
+            r#"[{{"version":"1.21.13","installable":"nixpkgs/{}#go_1_21"}}]"#,
+            full
+        );
 
-        let resolved = assemble_resolved_version("go@1.21.13", &name, &version, &stdout).unwrap();
+        let resolved = assemble_resolved_version("go@1.21.13", &name, &stdout).unwrap();
 
         assert_eq!(resolved.commit.as_str(), full);
         assert_eq!(resolved.attr, "go_1_21");
+    }
+
+    #[test]
+    fn deserializes_a_resolved_version_that_differs_from_a_loose_request() {
+        // NOTE: `3.11.x` resolves to `3.11.9`; only that concrete
+        // value works against the Devbox resolve API.
+        let name: PackageName = "python3".parse().unwrap();
+        let full = "a9858885e197f984d92d7fe64e9fff6b2e488d40";
+        let stdout = format!(
+            r#"[{{"version":"3.11.9","installable":"nixpkgs/{}#python3"}}]"#,
+            full
+        );
+
+        let resolved = assemble_resolved_version("python3@3.11.x", &name, &stdout).unwrap();
+
+        assert_eq!(resolved.commit.as_str(), full);
+        assert_eq!(resolved.attr, "python3");
+    }
+
+    #[test]
+    fn rejects_an_entry_missing_the_resolved_version_field() {
+        let name: PackageName = "go".parse().unwrap();
+        let full = "5ed62751abf1dac19bf39d6ff8c07c8c37e81e0e";
+        let stdout = format!(r#"[{{"installable":"nixpkgs/{}#go_1_21"}}]"#, full);
+
+        let result = assemble_resolved_version("go@1.21.13", &name, &stdout);
+
+        assert!(matches!(result, Err(NixError::VersionResolution { .. })));
     }
 }
