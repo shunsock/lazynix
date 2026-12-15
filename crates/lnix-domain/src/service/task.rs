@@ -80,6 +80,16 @@ pub fn interpolate_command(command_list: &[String], cli_args: &[String]) -> Vec<
         .collect()
 }
 
+/// `true` when `cli_args` were supplied but none of `command_list`
+/// contains the `{{.CLI_ARGS}}` placeholder, meaning
+/// [`interpolate_command`] would drop every argument on the floor.
+///
+/// Used to warn the caller instead of silently discarding arguments
+/// the user explicitly typed (e.g. `lnix task build --release`).
+pub fn cli_args_would_be_dropped(command_list: &[String], cli_args: &[String]) -> bool {
+    !cli_args.is_empty() && !command_list.iter().any(|cmd| cmd.contains("{{.CLI_ARGS}}"))
+}
+
 /// Wraps `arg` in POSIX single quotes so a shell treats it as one literal
 /// value, regardless of any metacharacters it contains.
 ///
@@ -228,6 +238,38 @@ mod tests {
         let args = vec!["arg1".to_string()];
         let result = interpolate_command(&commands, &args);
         assert_eq!(result, Vec::<String>::new());
+    }
+
+    #[test]
+    fn cli_args_would_be_dropped_when_args_given_but_no_placeholder() {
+        let commands = vec!["cargo build".to_string()];
+        let args = vec!["--release".to_string()];
+
+        assert!(cli_args_would_be_dropped(&commands, &args));
+    }
+
+    #[test]
+    fn cli_args_would_not_be_dropped_when_placeholder_present() {
+        let commands = vec!["cargo build {{.CLI_ARGS}}".to_string()];
+        let args = vec!["--release".to_string()];
+
+        assert!(!cli_args_would_be_dropped(&commands, &args));
+    }
+
+    #[test]
+    fn cli_args_would_not_be_dropped_when_no_args_given() {
+        let commands = vec!["cargo build".to_string()];
+        let args: Vec<String> = vec![];
+
+        assert!(!cli_args_would_be_dropped(&commands, &args));
+    }
+
+    #[test]
+    fn cli_args_would_not_be_dropped_when_only_some_commands_have_the_placeholder() {
+        let commands = vec!["echo start".to_string(), "echo {{.CLI_ARGS}}".to_string()];
+        let args = vec!["value".to_string()];
+
+        assert!(!cli_args_would_be_dropped(&commands, &args));
     }
 
     #[test]

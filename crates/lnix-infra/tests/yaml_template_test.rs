@@ -130,7 +130,7 @@ fn yaml_template_documents_required_and_optional_dotenv_entries() {
 fn flake_init_template_matches_rendered_yaml_template() {
     let config: DevShellDefinition =
         serde_yaml::from_str(YAML_TEMPLATE).expect("lazynix.yaml.template must parse");
-    let rendered = render_flake(&config, None);
+    let rendered = render_flake(&config, None, None);
 
     assert_eq!(FLAKE_INIT_TEMPLATE, rendered);
 }

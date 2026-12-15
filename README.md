@@ -175,6 +175,48 @@ LazyNix will automatically:
 3. 🔒 Update `flake.lock` with pinned dependencies (with `--update`)
 4. 🚀 Enter the Nix development shell with all specified packages
 
+### 🐚 Using zsh/fish, or direnv
+
+`lnix develop` always drops you into `bash`. This is a `nix develop` limitation,
+not a LazyNix one: `nix develop` runs the generated `shellHook` through `bash`
+regardless of your `$SHELL`, so there is no `lazynix.yaml` setting that changes
+it.
+
+If you use `zsh` or `fish` as your interactive shell, run your shell through
+`lnix run` instead of `lnix develop`. `lnix run` still regenerates `flake.nix`
+and runs the same `shellHook` (dotenv files, `envvar`, your own `shellHook`
+lines) before handing control to the command you give it, so exported
+variables are identical — only the shell that stays open differs:
+
+```bash
+lnix run -- zsh
+lnix run -- fish
+```
+
+Add `--no-regen` to skip regenerating `flake.nix` when you already know it is
+up to date (e.g. a tight edit/reload loop).
+
+`shellAlias` is the one exception: it is wired up with bash's `alias`
+builtin, which is local to the bash process running the hook and is not
+inherited by the `zsh`/`fish` process `lnix run` hands off to. Define the
+same aliases in your shell's own startup file (`.zshrc`, `config.fish`) if
+you want them there too.
+
+If you use [direnv](https://direnv.net/), a LazyNix project is a regular Nix
+flake and needs no LazyNix-specific setup. Generate `flake.nix` once, then
+point direnv at it:
+
+```bash
+lnix generate
+echo 'use flake' > .envrc
+direnv allow
+```
+
+Once allowed, `cd`-ing into the project loads `envvar`, `dotenv`, and
+`shellHook` the same way `lnix develop` does, straight into your own shell —
+re-run `lnix generate` (or `lnix update`) after editing `lazynix.yaml` so
+direnv picks up the regenerated flake.
+
 ### 📝 Generate `flake.nix` Only
 
 Regenerate `flake.nix` from `lazynix.yaml` without entering a shell or running any commands:
@@ -294,17 +336,23 @@ LazyNix supports an optional `lazynix-settings.yaml` file for system-level custo
 **When to use settings:**
 - Override nixpkgs versions (use older/newer packages)
 
-### 🎛️ Override Stable Nixpkgs
+### 🎛️ Override Nixpkgs Channels
 
-By default, LazyNix uses `nixos-26.05` for stable packages. You can override this in `lazynix-settings.yaml`:
+By default, LazyNix uses `nixos-26.05` for stable packages and
+`nixos-unstable` for unstable packages. Each channel can be
+overridden independently in `lazynix-settings.yaml`, e.g. to pin a
+fork or a different branch:
 
 ```yaml
 # lazynix-settings.yaml
 override-stable-package: "github:myorg/nixpkgs/custom-branch"
+override-unstable-package: "github:myorg/nixpkgs/custom-unstable"
 ```
 
-`override-stable-package` only affects the **stable** channel; the
-unstable channel is hardcoded to `github:NixOS/nixpkgs/nixos-unstable`.
+Both settings are optional and independent: setting one does not
+affect the other, and both also apply to the Docker image
+(`packages.docker`), which imports the same `nixpkgs` /
+`nixpkgs-unstable` flake inputs.
 
 ### 📌 Version Pinning
 
@@ -348,6 +396,24 @@ Workflow:
    and that concrete version — not the loose string you wrote — is
    what's sent to the Devbox resolve API and embedded in `flake.nix`.
 
+#### ⚠️ Avoid declaring the same package more than once
+
+`buildInputs` ordering — not which section you wrote it in — decides
+which entry wins on `PATH` when the same package name appears more
+than once (e.g. pinned `go` *and* stable `go`, or two `pinned` entries
+for `go` at different versions). A pin declared alongside a
+same-named `stable`/`unstable` entry, or a second `pinned` entry for
+that name, can therefore be silently shadowed instead of taking
+effect. `lnix generate`/`develop`/`run`/`test`/`task` now print a
+warning diagnostic when this happens:
+
+```text
+Package 'go' is declared more than once (stable, pinned@1.21.13); buildInputs listing order, not your intent, decides which one wins on PATH
+```
+
+Remove the unwanted entry (or the duplicate `pinned` version) so only
+one declaration of the package remains.
+
 ### 🔤 Shell Aliases
 
 Alias definitions can be sourced from external files via
@@ -382,7 +448,10 @@ dev shell:
   `description` and a list of `commands`. Run a task with
   `lnix task <name>`. Any trailing arguments are substituted into the
   `{{.CLI_ARGS}}` placeholder inside the task's commands, so a single
-  task can accept variable arguments.
+  task can accept variable arguments. If you pass trailing arguments to
+  a task whose commands have no `{{.CLI_ARGS}}` placeholder, `lnix`
+  prints a warning and runs the commands unchanged — the arguments are
+  not silently dropped.
 
 ```yaml
 devShell:

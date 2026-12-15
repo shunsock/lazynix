@@ -2,10 +2,16 @@
 //!
 //! The composition root wires this adapter as the concrete
 //! [`ReporterPort`] implementation. Rendering logic lives in the pure
-//! functions [`render_event`] and [`render_warning`] so they can be
-//! exercised without stdout capture; [`TerminalPresenter::report`] is a
-//! thin write-through that sends warnings to `eprintln!` and everything
-//! else to `println!`.
+//! functions [`render_event`] and [`target_stream`] so they can be
+//! exercised without stdout/stderr capture; [`TerminalPresenter::report`]
+//! is a thin write-through that sends each event's lines to the stream
+//! [`target_stream`] names.
+//!
+//! CONSTRAINT: only the output that answers the command (e.g. `search`
+//! results, the `task` list, a `lint` report, a `generate --check`
+//! verdict) may go to stdout.
+//! REASON: `lnix run -- <cmd> | <pipe>` must see only `<cmd>`'s own
+//! stdout; progress/status narration mixed in would break the pipe.
 //!
 //! Placement note: this adapter lives in the `lnix` bin crate rather
 //! than `lnix-infra` because `ReporterPort` is defined in `lnix-app`
@@ -23,9 +29,60 @@ impl ReporterPort for TerminalPresenter {
             eprintln!("Warning: {warning}");
             return;
         }
-        for line in render_event(event) {
-            println!("{line}");
+        let lines = render_event(event);
+        match target_stream(event) {
+            OutputStream::Stdout => {
+                for line in lines {
+                    println!("{line}");
+                }
+            }
+            OutputStream::Stderr => {
+                for line in lines {
+                    eprintln!("{line}");
+                }
+            }
         }
+    }
+}
+
+/// The stream an event's rendered lines are written to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OutputStream {
+    Stdout,
+    Stderr,
+}
+
+/// Classifies `event` as either the command's answer (`Stdout`) or
+/// progress/status narration (`Stderr`). See the module-level
+/// CONSTRAINT: only the former may reach stdout.
+fn target_stream(event: &UseCaseEvent) -> OutputStream {
+    match event {
+        UseCaseEvent::TaskList(_)
+        | UseCaseEvent::NoPackagesToValidate
+        | UseCaseEvent::ValidationReport { .. }
+        | UseCaseEvent::ProjectInitialized { .. }
+        | UseCaseEvent::SearchResults(_)
+        | UseCaseEvent::FlakeCheckUpToDate
+        | UseCaseEvent::FlakeCheckOutOfDate { .. }
+        | UseCaseEvent::FlakeCheckMissing => OutputStream::Stdout,
+        UseCaseEvent::ReadingConfig
+        | UseCaseEvent::ValidatingConfig
+        | UseCaseEvent::ConfigDiagnostic(_)
+        | UseCaseEvent::ResolvingPinned { .. }
+        | UseCaseEvent::GeneratingFlake
+        | UseCaseEvent::FlakeGenerated
+        | UseCaseEvent::GitIntentToAddApplied { .. }
+        | UseCaseEvent::UpdatingLock
+        | UseCaseEvent::LockUpdated
+        | UseCaseEvent::LockUpdateSkipped
+        | UseCaseEvent::PreparingDockerImage
+        | UseCaseEvent::DockerImagePrepared { .. }
+        | UseCaseEvent::EnteringDevelopShell
+        | UseCaseEvent::EnteringDockerDevelopShell
+        | UseCaseEvent::RunningCommand { .. }
+        | UseCaseEvent::UsingExistingFlake
+        | UseCaseEvent::RunningTask { .. }
+        | UseCaseEvent::EnteringTestRun => OutputStream::Stderr,
     }
 }
 
@@ -516,5 +573,72 @@ mod tests {
                 "Entering isolated Docker DevShell container...".to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn progress_and_status_events_target_stderr() {
+        let progress_events = [
+            UseCaseEvent::ReadingConfig,
+            UseCaseEvent::ValidatingConfig,
+            UseCaseEvent::GeneratingFlake,
+            UseCaseEvent::FlakeGenerated,
+            UseCaseEvent::GitIntentToAddApplied {
+                paths: vec!["flake.nix".to_string()],
+            },
+            UseCaseEvent::UpdatingLock,
+            UseCaseEvent::LockUpdated,
+            UseCaseEvent::LockUpdateSkipped,
+            UseCaseEvent::PreparingDockerImage,
+            UseCaseEvent::EnteringDevelopShell,
+            UseCaseEvent::EnteringDockerDevelopShell,
+            UseCaseEvent::RunningCommand {
+                argv: vec!["echo".to_string()],
+            },
+            UseCaseEvent::UsingExistingFlake,
+            UseCaseEvent::RunningTask {
+                name: "build".parse().unwrap(),
+                description: None,
+            },
+            UseCaseEvent::EnteringTestRun,
+        ];
+        for event in &progress_events {
+            assert_eq!(
+                target_stream(event),
+                OutputStream::Stderr,
+                "expected {event:?} to target stderr"
+            );
+        }
+    }
+
+    #[test]
+    fn command_answer_events_target_stdout() {
+        let answer_events = [
+            UseCaseEvent::TaskList(Vec::new()),
+            UseCaseEvent::NoPackagesToValidate,
+            UseCaseEvent::ProjectInitialized {
+                config_path: "lazynix.yaml".to_string(),
+                flake_path: "flake.nix".to_string(),
+            },
+            UseCaseEvent::SearchResults("vim 9.0".to_string()),
+            UseCaseEvent::ValidationReport {
+                result: lnix_domain::ValidationResult {
+                    valid_packages: vec!["vim".to_string()],
+                    errors: Vec::new(),
+                },
+                verbose: false,
+            },
+            UseCaseEvent::FlakeCheckUpToDate,
+            UseCaseEvent::FlakeCheckOutOfDate {
+                diff: String::new(),
+            },
+            UseCaseEvent::FlakeCheckMissing,
+        ];
+        for event in &answer_events {
+            assert_eq!(
+                target_stream(event),
+                OutputStream::Stdout,
+                "expected {event:?} to target stdout"
+            );
+        }
     }
 }
