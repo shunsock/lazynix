@@ -7,7 +7,8 @@
 use std::{cell::RefCell, collections::HashMap};
 
 use lnix_domain::interface::gateway::{
-    DockerContainerRunner, EvalOutcome, NixEvaluator, NixRunner, ResolvedVersion, VersionResolver,
+    DockerContainerRunner, EvalOutcome, GitTrackOutcome, GitWorkingTree, NixEvaluator, NixRunner,
+    ResolvedVersion, VersionResolver,
 };
 use lnix_domain::interface::persistence::{
     ConfigRepository, EnvFilePresenceChecker, FlakeReader, FlakeWriter, PinnedResolution,
@@ -61,6 +62,28 @@ impl FlakeWriter for SpyWriter {
 impl SpyWriter {
     pub(crate) fn written(&self) -> Option<String> {
         self.written.borrow().clone()
+    }
+}
+
+/// Records calls and returns a configurable [`GitTrackOutcome`].
+/// Defaults to [`GitTrackOutcome::Skipped`], matching the common case
+/// of a workspace outside a Git work tree.
+#[derive(Default)]
+pub(crate) struct SpyGitWorkingTree {
+    outcome: GitTrackOutcome,
+    calls: RefCell<u32>,
+}
+
+impl GitWorkingTree for SpyGitWorkingTree {
+    fn track_generated_flake(&self) -> GitTrackOutcome {
+        *self.calls.borrow_mut() += 1;
+        self.outcome.clone()
+    }
+}
+
+impl SpyGitWorkingTree {
+    pub(crate) fn calls(&self) -> u32 {
+        *self.calls.borrow()
     }
 }
 
@@ -352,6 +375,7 @@ impl StubResolver {
 #[derive(Default)]
 pub(crate) struct MockFlakeReader {
     inputs: PinnedResolutions,
+    raw: Option<String>,
     read_calls: RefCell<u32>,
     pinned_keys_calls: RefCell<Vec<Vec<(PackageName, PackageVersion)>>>,
     should_fail: bool,
@@ -373,6 +397,15 @@ impl FlakeReader for MockFlakeReader {
         }
         Ok(self.inputs.clone())
     }
+
+    fn read_raw(&self) -> Result<Option<String>, FlakeError> {
+        if self.should_fail {
+            return Err(FlakeError::Read(std::io::Error::other(
+                "mock flake reader failure",
+            )));
+        }
+        Ok(self.raw.clone())
+    }
 }
 
 impl MockFlakeReader {
@@ -385,6 +418,12 @@ impl MockFlakeReader {
 
     pub(crate) fn empty() -> Self {
         Self::default()
+    }
+
+    /// Sets the raw `flake.nix` contents `read_raw` should return.
+    pub(crate) fn with_raw(mut self, raw: impl Into<String>) -> Self {
+        self.raw = Some(raw.into());
+        self
     }
 
     pub(crate) fn read_calls(&self) -> u32 {
@@ -419,6 +458,7 @@ impl RecordingReporter {
 pub(crate) struct Mocks {
     pub(crate) repo: MockRepo,
     pub(crate) flake_writer: SpyWriter,
+    pub(crate) git_working_tree: SpyGitWorkingTree,
     pub(crate) flake_reader: MockFlakeReader,
     pub(crate) env: StubEnvChecker,
     pub(crate) scaffolder: MockScaffolder,
@@ -478,6 +518,14 @@ impl Mocks {
         self
     }
 
+    pub(crate) fn with_git_track_outcome(mut self, outcome: GitTrackOutcome) -> Self {
+        self.git_working_tree = SpyGitWorkingTree {
+            outcome,
+            ..SpyGitWorkingTree::default()
+        };
+        self
+    }
+
     pub(crate) fn with_failing_flake_reader(mut self) -> Self {
         self.flake_reader = MockFlakeReader {
             should_fail: true,
@@ -503,6 +551,7 @@ impl Mocks {
                 unparseable: false,
             },
             flake_writer: SpyWriter::default(),
+            git_working_tree: SpyGitWorkingTree::default(),
             flake_reader: MockFlakeReader::empty(),
             env: StubEnvChecker { all_present: true },
             scaffolder: MockScaffolder::default(),
@@ -518,6 +567,7 @@ impl Mocks {
         Deps {
             repo: &self.repo,
             flake_writer: &self.flake_writer,
+            git_working_tree: &self.git_working_tree,
             flake_reader: &self.flake_reader,
             env: &self.env,
             scaffolder: &self.scaffolder,

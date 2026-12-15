@@ -120,6 +120,19 @@ mod tests {
     }
 
     #[test]
+    fn missing_optional_dotenv_does_not_fail() {
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  package:\n    stable:\n      - name: bash\n  env:\n    dotenv:\n      - path: .env.local\n        optional: true\n",
+        ))
+        .with_missing_env_files();
+
+        let result = develop(&m.deps(), false, None);
+
+        assert!(result.is_ok());
+        assert!(m.flake_writer.written().is_some());
+    }
+
+    #[test]
     fn resolves_pinned_packages_and_renders_them_into_flake() {
         let m = Mocks::with_config(config_from_yaml(
             "devShell:\n  package:\n    stable:\n      - name: bash\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",

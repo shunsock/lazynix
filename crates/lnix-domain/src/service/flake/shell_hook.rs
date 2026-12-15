@@ -4,26 +4,44 @@
 //! vars, then shell aliases, then the user's own hook lines, and
 //! finally the test-runner block (when in test mode).
 
-use crate::{DevShellDefinition, EnvVar};
+use crate::{DevShellDefinition, DotenvEntry, EnvVar};
 
 use super::path::resolve_path;
 use super::test_runner::render_test_execution;
 
-fn render_dotenv_loading(dotenv_files: &[String]) -> String {
+fn render_dotenv_loading(dotenv_files: &[DotenvEntry]) -> String {
     dotenv_files
         .iter()
-        .map(|file| {
+        .map(|entry| {
+            let file = entry.path();
             let resolved_path = resolve_path(file);
-            format!(
-                r#"            # Load dotenv file: {}
-            set -a
-            source "{}"
-            set +a"#,
-                file, resolved_path
-            )
+            let load = format!(
+                "            set -a\n            source \"{}\"\n            set +a",
+                resolved_path
+            );
+            if entry.is_optional() {
+                format!(
+                    "            # Load dotenv file (optional): {file}\n            if [ -f \"{resolved_path}\" ]; then\n{indented}\n            fi",
+                    file = file,
+                    resolved_path = resolved_path,
+                    indented = indent(&load, "    ")
+                )
+            } else {
+                format!("            # Load dotenv file: {file}\n{load}")
+            }
         })
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+/// Prepends `prefix` to every line of `text`, used to nest the
+/// unconditional dotenv-loading snippet inside an `if [ -f ... ]` guard
+/// without duplicating its body.
+fn indent(text: &str, prefix: &str) -> String {
+    text.lines()
+        .map(|line| format!("{prefix}{line}"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn render_envvar_export(envvars: &[EnvVar]) -> String {
@@ -284,5 +302,53 @@ devShell:
         let binding = render_shared_shell_hook_let_binding(&config);
 
         assert!(binding.contains(concat!("echo ", r"''\'", r"''\$", "{HOME}")));
+    }
+
+    #[test]
+    fn required_dotenv_entry_sources_unconditionally() {
+        let config = config_from_yaml(
+            r#"
+devShell:
+  package:
+    stable:
+      - name: bash
+  env:
+    dotenv:
+      - .env
+"#,
+        );
+
+        let hook = compose_shell_hook(&config);
+
+        assert!(hook.contains("# Load dotenv file: .env"));
+        assert!(!hook.contains("if [ -f"));
+        assert!(hook.contains("source \""));
+    }
+
+    #[test]
+    fn optional_dotenv_entry_is_guarded_by_file_existence_check() {
+        let config = config_from_yaml(
+            r#"
+devShell:
+  package:
+    stable:
+      - name: bash
+  env:
+    dotenv:
+      - .env
+      - path: .env.local
+        optional: true
+"#,
+        );
+
+        let hook = compose_shell_hook(&config);
+
+        assert!(hook.contains("# Load dotenv file: .env\n"));
+        assert!(hook.contains("# Load dotenv file (optional): .env.local"));
+        let guard_pos = hook.find("if [ -f").unwrap();
+        let source_pos = hook.rfind("source \"").unwrap();
+        let closing_fi_pos = hook.rfind("\n            fi").unwrap();
+        assert!(guard_pos < source_pos);
+        assert!(source_pos < closing_fi_pos);
     }
 }

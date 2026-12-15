@@ -285,4 +285,17 @@ devShell:
         assert!(unstable_pos < stable_pos);
         assert!(stable_pos < base_pos);
     }
+
+    #[test]
+    fn renders_base_runtime_packages_only_when_package_section_is_omitted() {
+        let config: DevShellDefinition =
+            serde_yaml::from_str("devShell:\n  shellHook:\n    - echo hi\n").unwrap();
+
+        let output = render_docker_package_output(&config, &[]);
+
+        assert!(output.contains("# Base runtime packages for isolated Docker DevShell"));
+        assert!(!output.contains("# Stable packages"));
+        assert!(!output.contains("# Unstable packages"));
+        assert!(!output.contains("# Pinned packages"));
+    }
 }

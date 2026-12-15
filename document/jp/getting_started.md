@@ -59,6 +59,12 @@ lnix init
 - `lazynix.yaml` --- 環境設定ファイル。編集するのはこのファイルだけです。
 - `flake.nix` --- 生成されたNix flake。LazyNixが自動管理します。
 
+LazyNixはGitリポジトリの中でも動作します。`flake.nix` を書き出した直後に `git add --intent-to-add` を実行し、`flake.lock` が存在する場合は `git add --intent-to-add` を `flake.lock` にも実行します。
+
+Nixは、Gitの作業ツリーの中でGitがまだ追跡していないファイルの読み込みを拒否します。`git add --intent-to-add` の実行がないと、`init` の直後に初めて実行する `lnix develop` や `lnix run` が「is not tracked by Git」というエラーで失敗します。
+
+Gitリポジトリの外で実行した場合、または `flake.nix` や `flake.lock` がすでに追跡済みの場合、`git add --intent-to-add` の実行は何もしません。
+
 生成された `lazynix.yaml` を見てみましょう:
 
 ```yaml
@@ -81,6 +87,10 @@ devShell:
 - **`shellHook`** --- 開発環境に入るたびに自動実行されるシェルコマンドです。バージョン情報の表示、エイリアスの設定、初期化スクリプトの実行などに便利です。
 
 Nixの構文を覚える必要はありません。YAMLだけです。
+
+`devShell` は `env` / `task` / `shellHook` だけでも構成できます。
+
+`env` / `task` / `shellHook` だけの構成では、`package` セクションを省略できます。
 
 ## 環境をカスタマイズする
 
@@ -147,6 +157,37 @@ lnix generate
 
 このコマンドは `lazynix.yaml` を読み込み、その結果を `flake.nix` に書き出して終了します。設定に `pinned` パッケージがない場合、`generate` は完全にオフラインで動作します。Nix のサブプロセスを一度も起動しないため、Nix がインストールされていない環境でも動作します。
 
+### flake.nix が最新か確認する
+
+チームで開発していると、`lazynix.yaml` を編集した後に `flake.nix` の再生成を忘れることがあります。そのままコミットすると、`flake.nix` は古い内容のまま残ります。
+
+`lnix generate --check` は `flake.nix` をメモリ上で描画します。その結果をディスク上の `flake.nix` と比較するだけで、ファイルへは書き込みません。
+
+```bash
+lnix generate --check
+```
+
+比較結果に応じて、終了コードが次のように変わります。
+
+- 描画結果とディスク上の内容が一致すれば、終了コード `0` を返します
+- `flake.nix` が存在しないか、内容が古ければ、終了コード `1` を返します
+
+`1` のときは、食い違った箇所を抜粋して (最大 10 行) 表示します。終了コード `1` が、CI でプルリクエストを失敗させる合図になります。
+
+pinned パッケージの解決には、`generate` と同じ解決処理を使います。そのため `flake.nix` に解決済みの値があれば、ネットワークへはアクセスしません。
+
+CI ジョブに組み込むと、対応する `flake.nix` を欠いた `lazynix.yaml` の変更をマージできなくなります。
+
+```yaml
+jobs:
+  check-flake:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: nix run github:shunsock/lazynix -- generate --check
+```
+
 ## コマンドを実行する
 
 対話的なシェルに入る必要がない場合もあります。環境内でコマンドをひとつだけ実行したいときは `lnix run` を使います:
@@ -192,6 +233,17 @@ lnix task fmt
 ```
 
 タスクは開発環境内で順番に実行されるため、宣言したすべてのパッケージが利用可能です。
+
+どんなタスクがあったか忘れたときは、名前を省略して `lnix task` を実行してください。`lnix task --list` でも同じ結果になります。どちらも Nix シェルには入らず、宣言済みのタスクを名前順に説明文つきで一覧表示します。
+
+```text
+$ lnix task
+Available tasks:
+  fmt    コードをフォーマットする
+  test   テストスイートを実行する
+```
+
+タスク名を打ち間違えた場合も、エラーメッセージに宣言済みのタスクが名前順にすべて列挙されます。例えば `lnix task tset` を実行すると、エラーメッセージに `fmt` と `test` が含まれます。
 
 ## テストを実行する
 
@@ -293,7 +345,9 @@ lnix search go --json --one
 lnix update
 ```
 
-このコマンドは `nix flake update` を実行してすぐ終了します。対話シェルを起動せず、長時間動くプロセスも作らない軽量なコマンドなので、自動化パイプラインや pre-commit フックに自然に組み込めます。
+このコマンドはまず `lazynix.yaml` から `flake.nix` を再生成し、続けて `nix flake update` を実行してすぐ終了します。`flake.nix` を commit していない場合や、エディタで `lazynix.yaml` だけを編集した直後でも動作するのはこのためです。
+
+対話シェルを起動せず、長時間動くプロセスも作らない軽量なコマンドなので、自動化パイプラインや pre-commit フックに自然に組み込めます。
 
 lock を更新してすぐに作業を始めたいときは `lnix develop --update` を、lock 更新自体が目的のときは `lnix update` を使ってください。
 
@@ -310,7 +364,8 @@ devShell:
   env:
     dotenv:
       - .env
-      - .env.local
+      - path: .env.local
+        optional: true
 
     envvar:
       - name: PYTHONPATH
@@ -319,7 +374,7 @@ devShell:
         value: info
 ```
 
-- **`env.dotenv`** --- 読み込む `.env` ファイルのリストです。順番に読み込まれ、後のファイルが前のファイルを上書きします。gitignore 対象の `.env.local` で、コミットした `.env` の値を上書きできます。
+- **`env.dotenv`** --- 読み込む `.env` ファイルのリストです。順番に読み込まれ、後のファイルが前のファイルを上書きします。gitignore 対象の `.env.local` で、コミットした `.env` の値を上書きできます。文字列だけの項目は必須です。ファイルが無いと検証エラーになります。ファイルが無くてもよい場合は `{path, optional: true}` の形式を使います。
 - **`env.envvar`** --- `lazynix.yaml` に直接定義する変数で、それぞれ `name` と `value` を持ちます。全開発者で共通の値で、`.env` ファイルにする必要のない値に使います。
 
 両方の値は同じ環境に反映されます。ただし、反映のタイミングはコマンドによって異なります。`lnix develop`・`lnix run`・`lnix test` は実行前に `flake.nix` を再生成します。そのため最新の `env` が反映されます。`lnix run --no-regen` は再生成をスキップします。`lnix task` も `flake.nix` を再生成しません。どちらの場合も、先に `lnix generate` を実行してから使ってください。

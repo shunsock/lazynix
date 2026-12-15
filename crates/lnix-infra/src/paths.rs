@@ -41,6 +41,11 @@ impl WorkspacePaths {
     pub fn flake_file(&self) -> PathBuf {
         self.config_dir.join("flake.nix")
     }
+
+    /// `{config_dir}/flake.lock`
+    pub fn lock_file(&self) -> PathBuf {
+        self.config_dir.join("flake.lock")
+    }
 }
 
 #[cfg(test)]
@@ -49,15 +54,14 @@ mod tests {
 
     #[test]
     fn anchors_all_files_to_config_dir() {
-        // Arrange
         let paths = WorkspacePaths::new("./configs");
 
-        // Act / Assert
         assert_eq!(paths.config_file(), PathBuf::from("./configs/lazynix.yaml"));
         assert_eq!(
             paths.settings_file(),
             PathBuf::from("./configs/lazynix-settings.yaml")
         );
         assert_eq!(paths.flake_file(), PathBuf::from("./configs/flake.nix"));
+        assert_eq!(paths.lock_file(), PathBuf::from("./configs/flake.lock"));
     }
 }

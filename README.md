@@ -108,6 +108,14 @@ This creates two files:
 - 📝 `lazynix.yaml` - Your environment configuration (edit this)
 - ⚙️ `flake.nix` - Generated Nix flake (auto-generated, don't edit)
 
+Inside a Git repository, LazyNix also runs `git add --intent-to-add`
+on `flake.nix` (and `flake.lock`, once it exists) right after writing
+them. Nix otherwise refuses to read a file a Git work tree doesn't
+know about yet, which would make the very first `lnix run`/`develop`
+after `init` fail with "is not tracked by Git". This is a no-op
+outside a Git repository, when the files are already tracked, or when
+`git` itself isn't installed.
+
 ### Configure Your Environment
 
 Edit `lazynix.yaml` to specify your development tools. Find packages at [search.nixos.org](https://search.nixos.org/packages).
@@ -128,9 +136,13 @@ devShell:
     - "echo uv $(uv --version) ready!"
 
   env:
-    # Load from .env files
+    # Load from .env files. Plain entries are required: a missing file
+    # fails validation. Use `{path, optional: true}` for a file that may
+    # not exist yet, such as a gitignored .env.local.
     dotenv:
       - .env
+      - path: .env.local
+        optional: true
 
     # Define variables directly
     envvar:
@@ -139,6 +151,9 @@ devShell:
       - name: DEBUG
         value: "true"
 ```
+
+`devShell.package` is optional; omit it entirely for a shell built only
+from `env`, `task`, or `shellHook` (e.g. `devShell: {shellHook: [...]}`).
 
 ### Enter the Development Environment
 
@@ -164,6 +179,37 @@ lnix generate
 
 Handy for CI validation, applying edits to `lazynix.yaml`, or preparing to migrate to Pure Nix. When no pinned packages are configured, this runs fully offline without invoking Nix.
 
+### ✅ Check `flake.nix` Is Up To Date (CI)
+
+`lnix generate --check` renders `flake.nix` in memory and compares it against the file on disk, without writing anything. It exits `0` when they match and `1` when `flake.nix` is missing or stale, so a CI job can fail a pull request where someone edited `lazynix.yaml` but forgot to regenerate and commit `flake.nix`:
+
+```bash
+lnix generate --check
+```
+
+```text
+✗ flake.nix is out of date with lazynix.yaml
+  run `lnix generate` to regenerate it
+
+  line 12:
+    expected: buildInputs = [ pkgs.bash pkgs.vim ];
+    actual:   buildInputs = [ pkgs.bash ];
+```
+
+Pinned packages are resolved the same way as a regular `generate`: the existing `flake.nix` is read as the resolution cache first, so a cached `--check` run makes no network call either.
+
+A minimal GitHub Actions job:
+
+```yaml
+jobs:
+  check-flake:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: nix run github:shunsock/lazynix -- generate --check
+```
+
 ## Commands Reference
 
 LazyNix ships nine subcommands. All commands accept the global flags
@@ -172,12 +218,12 @@ described below.
 | Subcommand | Description | Flags |
 |-----------|-------------|-------|
 | `init` | Create `lazynix.yaml` and `flake.nix` from templates | `--force` (`-f`) — overwrite existing files |
-| `update` | Update `flake.lock` without entering a shell | — |
-| `generate` | Regenerate `flake.nix` from `lazynix.yaml` without entering the shell | — |
+| `update` | Regenerate `flake.nix` from `lazynix.yaml`, then update `flake.lock`, without entering a shell | — |
+| `generate` | Regenerate `flake.nix` from `lazynix.yaml` without entering the shell | `--check` (compare against the existing `flake.nix` instead of writing; exits `1` when missing or stale) |
 | `develop` | Generate `flake.nix` and enter development shell | `--update` (update `flake.lock` first), `--docker`, `--nix` |
 | `run [--] <command>...` | Run a single command inside the dev environment | `--update`, `--no-regen` (skip regenerating `flake.nix`), `--docker`, `--nix` |
 | `test` | Run test commands defined under `devShell.test:` | `--update`, `--docker`, `--nix` |
-| `task <name> [args...]` | Run a named task from `devShell.task:`; trailing args expand into `{{.CLI_ARGS}}` | `--docker`, `--nix` |
+| `task [name] [args...]` | Run a named task from `devShell.task:`; trailing args expand into `{{.CLI_ARGS}}`. Omit `name` (or pass `--list`) to print the available tasks and their descriptions | `--list` (print tasks without running one), `--docker`, `--nix` |
 | `lint` | Validate every declared package (stable + unstable + pinned) via `nix eval`, and verify pinned versions can still be resolved | `--verbose` (`-v`), `--arch <target>` |
 | `search <package>` | Look up available versions via `nix-versions` | `--version <semver>` (`-v`), `--json` (`-j`), `--one` (`-1`) |
 
@@ -191,6 +237,8 @@ described below.
 ### Exit Codes and Notes
 
 - `lint` exits with code `1` when any package fails validation, otherwise `0`.
+- `generate --check` exits with code `1` when `flake.nix` is missing or out of
+  date, otherwise `0`; it never writes `flake.nix`.
 - `run`, `task`, and `test` propagate the exit code of the underlying
   child process.
 - `lint` validates `stable`, `unstable`, and `pinned` packages. For
@@ -355,6 +403,16 @@ lnix task fmt
 lnix task review tests/test_api.py::test_auth   # expands into {{.CLI_ARGS}}
 lnix test
 ```
+
+Run `lnix task` with no name (or `lnix task --list`) to print the available tasks sorted by name, together with their descriptions, without reading any Nix state:
+
+```text
+Available tasks:
+  fmt      Format Python sources
+  review   Run a specific pytest, forwarded via CLI_ARGS
+```
+
+`lnix task <typo>` includes the same list in its error message, so a misspelled task name is easy to correct.
 
 ### 🐳 Docker Isolation
 

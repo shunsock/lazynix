@@ -43,6 +43,14 @@ impl FlakeReader for FsFlakeReader {
         };
         Ok(parse_pinned_inputs(&contents, pinned_keys))
     }
+
+    fn read_raw(&self) -> Result<Option<String>, FlakeError> {
+        match fs::read_to_string(self.paths.flake_file()) {
+            Ok(contents) => Ok(Some(contents)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(FlakeError::Read(e)),
+        }
+    }
 }
 
 /// Re-encodes each `pinned_keys` entry with the writer's naming scheme
@@ -495,5 +503,34 @@ devShell:
         let mut expected = HashMap::new();
         expected.insert(key("go", "1.21.13"), resolution(SHA_GO, "go_1_21"));
         assert_eq!(inputs, expected);
+    }
+
+    #[test]
+    fn read_raw_returns_none_when_flake_missing() {
+        let dir = TempDir::new().unwrap();
+
+        let contents = reader_for(&dir).read_raw().unwrap();
+
+        assert!(contents.is_none());
+    }
+
+    #[test]
+    fn read_raw_returns_file_contents_verbatim() {
+        let dir = TempDir::new().unwrap();
+        write_flake(&dir, SINGLE_GO_FLAKE);
+
+        let contents = reader_for(&dir).read_raw().unwrap();
+
+        assert_eq!(contents.as_deref(), Some(SINGLE_GO_FLAKE));
+    }
+
+    #[test]
+    fn read_raw_errors_when_flake_path_is_a_directory() {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir(dir.path().join("flake.nix")).unwrap();
+
+        let result = reader_for(&dir).read_raw();
+
+        assert!(matches!(result, Err(FlakeError::Read(_))));
     }
 }

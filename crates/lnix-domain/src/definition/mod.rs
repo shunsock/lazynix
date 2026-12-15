@@ -17,7 +17,7 @@ pub use docker::{
     DevShellRuntime, DevShellRuntimeOverride, DockerContainerConfig,
     resolve_effective_dev_shell_runtime,
 };
-pub use env::{Env, EnvVar};
+pub use env::{DotenvEntry, Env, EnvVar};
 pub use package::{Package, PackageEntry, PinnedPackageEntry};
 pub use settings::Settings;
 pub use task::TaskDef;

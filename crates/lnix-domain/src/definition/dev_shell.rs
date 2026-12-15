@@ -9,15 +9,22 @@ use crate::definition::task::TaskDef;
 use crate::values::TaskName;
 
 /// Root of the `lazynix.yaml` document.
+///
+/// `deny_unknown_fields` prevents a misspelled top-level key (e.g.
+/// `devshell:` instead of `devShell:`) from silently parsing into an
+/// empty document.
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DevShellDefinition {
     pub dev_shell: DevShell,
 }
 
 /// The `devShell` section: everything needed to render a dev shell flake.
+///
+/// `deny_unknown_fields` prevents a misspelled key (e.g. `shellhook:`
+/// instead of `shellHook:`) from silently being ignored.
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DevShell {
     #[serde(default = "default_allow_unfree")]
     pub allow_unfree: bool,
@@ -28,6 +35,10 @@ pub struct DevShell {
     #[serde(default)]
     pub docker: Option<DockerContainerConfig>,
 
+    /// Packages requested for the dev shell. Defaults to empty so a
+    /// `devShell` built only from `env` / `task` / `shellHook` does not
+    /// need an empty `package: {}` placeholder.
+    #[serde(default)]
     pub package: Package,
 
     #[serde(default)]
@@ -67,7 +78,6 @@ mod tests {
 
     #[test]
     fn deserializes_minimal_yaml() {
-        // Arrange
         let yaml = r#"
 devShell:
   package:
@@ -75,10 +85,8 @@ devShell:
       - name: bash
 "#;
 
-        // Act
         let config: DevShellDefinition = serde_yaml::from_str(yaml).unwrap();
 
-        // Assert
         assert!(
             config.dev_shell.allow_unfree,
             "allowUnfree defaults to true"
@@ -93,8 +101,23 @@ devShell:
     }
 
     #[test]
+    fn package_section_is_optional_when_only_shell_hook_is_set() {
+        let yaml = r#"
+devShell:
+  shellHook:
+    - echo hi
+"#;
+
+        let config: DevShellDefinition = serde_yaml::from_str(yaml).unwrap();
+
+        assert!(config.dev_shell.package.stable.is_empty());
+        assert!(config.dev_shell.package.unstable.is_empty());
+        assert!(config.dev_shell.package.pinned.is_empty());
+        assert_eq!(config.dev_shell.shell_hook, vec!["echo hi".to_string()]);
+    }
+
+    #[test]
     fn deserializes_task_section_with_validated_names() {
-        // Arrange
         let yaml = r#"
 devShell:
   package:
@@ -107,10 +130,8 @@ devShell:
         - echo "test"
 "#;
 
-        // Act
         let config: DevShellDefinition = serde_yaml::from_str(yaml).unwrap();
 
-        // Assert
         let tasks = config.dev_shell.task.unwrap();
         let task = tasks.get(&"my-task_123".parse().unwrap()).unwrap();
         assert_eq!(task.description.as_deref(), Some("Valid task"));
@@ -119,7 +140,6 @@ devShell:
 
     #[test]
     fn rejects_invalid_task_name_at_parse_time() {
-        // Arrange
         let yaml = r#"
 devShell:
   package:
@@ -131,10 +151,8 @@ devShell:
         - echo "test"
 "#;
 
-        // Act
         let result = serde_yaml::from_str::<DevShellDefinition>(yaml);
 
-        // Assert
         let message = result.unwrap_err().to_string();
         assert!(message.contains("Invalid task name"), "got: {message}");
     }
@@ -166,5 +184,43 @@ devShell:
         );
         assert_eq!(docker.network.as_str(), "none");
         assert_eq!(docker.ports[0].as_str(), "8080:8080");
+    }
+
+    #[test]
+    fn rejects_misspelled_shell_hook_key_at_parse_time() {
+        let yaml = r#"
+devShell:
+  package:
+    stable:
+      - name: bash
+  shellhook:
+    - echo hi
+"#;
+
+        let result = serde_yaml::from_str::<DevShellDefinition>(yaml);
+
+        let message = result.unwrap_err().to_string();
+        assert!(
+            message.contains("unknown field") && message.contains("shellhook"),
+            "got: {message}"
+        );
+    }
+
+    #[test]
+    fn rejects_misspelled_top_level_key_at_parse_time() {
+        let yaml = r#"
+devshell:
+  package:
+    stable:
+      - name: bash
+"#;
+
+        let result = serde_yaml::from_str::<DevShellDefinition>(yaml);
+
+        let message = result.unwrap_err().to_string();
+        assert!(
+            message.contains("unknown field") && message.contains("devshell"),
+            "got: {message}"
+        );
     }
 }

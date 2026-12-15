@@ -24,15 +24,16 @@ pub mod service;
 
 pub use definition::{
     DevShell, DevShellDefinition, DevShellRuntime, DevShellRuntimeOverride, DockerContainerConfig,
-    Env, EnvVar, Package, PackageEntry, PinnedPackageEntry, Settings, TaskDef,
+    DotenvEntry, Env, EnvVar, Package, PackageEntry, PinnedPackageEntry, Settings, TaskDef,
     diagnose_docker_unmounted_host_paths, resolve_effective_dev_shell_runtime, validate_config,
 };
 pub use error::{
     ConfigError, Diagnostic, DockerExecutionError, DockerImageBuildFailureDetail, FlakeError,
     NixError, ParseError, ValidationError,
 };
-pub use interface::gateway::DockerContainerRunner;
+pub use interface::gateway::{DockerContainerRunner, GitTrackOutcome, GitWorkingTree};
 pub use interface::persistence::{FlakeReader, FlakeWriter};
+pub use service::diff::summarize_line_diff;
 pub use service::docker_runtime::{
     BuiltNixDockerArchive, DOCKER_DEVSHELL_DEFAULT_TAG, DOCKER_DEVSHELL_IMAGE_NAME,
     DOCKER_FLAKE_PACKAGE_INSTALLABLE, DockerContainerCommandMode, DockerRunInvocationPlan,
@@ -45,7 +46,7 @@ pub use service::lint::{
     PackageValidationError, ValidationResult, classify_nix_eval_error, format_validation_result,
     format_validation_result_verbose,
 };
-pub use service::task::interpolate_command;
+pub use service::task::{TaskSummary, interpolate_command, list_tasks};
 pub use values::{
     CommitSha, DockerImageReference, DockerNetworkMode, DockerPortMapping, DockerTargetArch,
     DockerTargetOs, DockerWorkdirPath, EnvVarName, PackageName, PackageVersion, RegistryUrl,

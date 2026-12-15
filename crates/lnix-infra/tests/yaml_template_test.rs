@@ -5,7 +5,8 @@
 //! (which owns *how* the file is written).
 
 use lnix_domain::{
-    DevShellDefinition, DockerContainerConfig, DockerTargetArch, PinnedPackageEntry, render_flake,
+    DevShellDefinition, DockerContainerConfig, DockerTargetArch, Env, PinnedPackageEntry,
+    render_flake,
 };
 
 const YAML_TEMPLATE: &str = include_str!("../templates/lazynix.yaml.template");
@@ -103,6 +104,26 @@ fn yaml_template_documents_valid_docker_configuration() {
     assert_eq!(parsed.workdir.as_str(), "/workspace");
     assert_eq!(parsed.network.as_str(), "bridge");
     assert_eq!(parsed.ports.len(), 1);
+}
+
+#[test]
+fn yaml_template_documents_required_and_optional_dotenv_entries() {
+    let (_, after_header) = YAML_TEMPLATE
+        .split_once("  # env:\n")
+        .expect("template must contain commented `env:` block");
+    let env_yaml = after_header
+        .lines()
+        .map_while(|line| line.strip_prefix("  #   "))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let env: Env = serde_yaml::from_str(&env_yaml).expect("commented env example must parse");
+
+    assert_eq!(env.dotenv.len(), 2);
+    assert_eq!(env.dotenv[0].path(), ".env");
+    assert!(!env.dotenv[0].is_optional());
+    assert_eq!(env.dotenv[1].path(), ".env.local");
+    assert!(env.dotenv[1].is_optional());
 }
 
 #[test]

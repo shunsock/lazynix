@@ -59,6 +59,14 @@ This creates two files:
 - `lazynix.yaml` --- your environment configuration. This is the only file you edit.
 - `flake.nix` --- a generated Nix flake. LazyNix manages this for you.
 
+If you are inside a Git repository, LazyNix also runs
+`git add --intent-to-add` on `flake.nix` right after writing it (and
+on `flake.lock` once it exists). Nix refuses to read a file a Git work
+tree does not know about yet, so without this your very first
+`lnix develop`/`run` would fail with "is not tracked by Git". Outside
+a Git repository, or once the files are already tracked, this is a
+no-op.
+
 Let's look at the generated `lazynix.yaml`:
 
 ```yaml
@@ -81,6 +89,9 @@ This is the entire configuration. Let's break down what each field means:
 - **`shellHook`** --- Shell commands that run automatically every time you enter the development environment. Useful for printing version info, setting up aliases, or running initialization scripts.
 
 There is no Nix syntax to learn --- just YAML.
+
+The entire `package` section is optional. Omit it for a `devShell`
+built only from `env`, `task`, or `shellHook`.
 
 ## Customizing Your Environment
 
@@ -147,6 +158,28 @@ lnix generate
 
 This reads your `lazynix.yaml`, writes the resulting `flake.nix`, and exits. When your configuration has no `pinned` packages, `generate` runs entirely offline — it never spawns a Nix subprocess, so it works even without Nix installed.
 
+### Checking flake.nix Is Up To Date
+
+A team sharing a repository can forget to regenerate and commit `flake.nix` after editing `lazynix.yaml`, so `flake.nix` drifts from what the config would actually produce. `lnix generate --check` renders `flake.nix` in memory, compares it against the file on disk, and never writes:
+
+```bash
+lnix generate --check
+```
+
+It exits `0` when the two match, and `1` with a message naming the first differing lines when `flake.nix` is stale or missing — exactly the signal a CI job needs to fail the pull request. Pinned packages are resolved the same way a regular `generate` resolves them, so a `--check` run that hits the `flake.nix` cache makes no network call either.
+
+Add it as a CI job so nobody can merge a `lazynix.yaml` edit without the matching `flake.nix`:
+
+```yaml
+jobs:
+  check-flake:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: nix run github:shunsock/lazynix -- generate --check
+```
+
 ## Running Commands
 
 Sometimes you do not need a full interactive shell. You just want to run a single command inside the environment. That is what `lnix run` is for:
@@ -192,6 +225,17 @@ lnix task fmt
 ```
 
 Tasks run sequentially inside the development environment, so all your declared packages are available.
+
+Forgot which tasks exist? Run `lnix task` with no name (or `lnix task --list`) to print every declared task, sorted by name, with its description, without entering the Nix shell:
+
+```text
+$ lnix task
+Available tasks:
+  fmt    Format code
+  test   Run the test suite
+```
+
+A typo'd task name also lists every declared task in its error message, e.g. `lnix task tset` lists `fmt` and `test`.
 
 ## Running Tests
 
@@ -293,7 +337,7 @@ The typical workflow is: run `lnix search` to discover an exact version, then pa
 lnix update
 ```
 
-This runs `nix flake update` and exits. It is a lightweight command that does not spawn an interactive shell or start any long-running process, so it fits naturally into automated pipelines and pre-commit hooks.
+This first regenerates `flake.nix` from `lazynix.yaml` (so it works even when `flake.nix` was never committed, or your editor only changed `lazynix.yaml`), then runs `nix flake update` and exits. It is a lightweight command that does not spawn an interactive shell or start any long-running process, so it fits naturally into automated pipelines and pre-commit hooks.
 
 Use `lnix develop --update` when you want to update the lock and start working immediately. Use `lnix update` when the lock refresh itself is the whole task.
 
@@ -310,7 +354,8 @@ devShell:
   env:
     dotenv:
       - .env
-      - .env.local
+      - path: .env.local
+        optional: true
 
     envvar:
       - name: PYTHONPATH
@@ -319,7 +364,7 @@ devShell:
         value: info
 ```
 
-- **`env.dotenv`** --- a list of `.env` files to load, in order. Later files override earlier ones, so a gitignored `.env.local` can override values committed in `.env`.
+- **`env.dotenv`** --- a list of `.env` files to load, in order. Later files override earlier ones, so a gitignored `.env.local` can override values committed in `.env`. A plain entry (`- .env`) is required: validation fails if the file is missing. Use the `{path, optional: true}` form for a file that may not exist yet, such as a gitignored `.env.local` on a fresh clone.
 - **`env.envvar`** --- variables defined directly in `lazynix.yaml`, each with a `name` and `value`. Use this for values that are the same for every developer and do not need a `.env` file.
 
 Both sources feed the same environment, so variables from `env.dotenv` and `env.envvar` are available together whenever you run `lnix develop`, `lnix run`, or `lnix test` --- each of these regenerates `flake.nix` from your current `lazynix.yaml` before running. `lnix run --no-regen` skips that regeneration, and `lnix task` never regenerates `flake.nix` at all, so after changing `env` run `lnix generate` (or a regenerating `lnix develop`/`lnix run`) once first, or the command will still see the previous environment.

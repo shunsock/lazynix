@@ -1,7 +1,10 @@
-//! `lnix task` — run a named task defined in `lazynix.yaml`.
+//! `lnix task` — run a named task defined in `lazynix.yaml`, or list
+//! the available tasks when no name is given.
+
+use std::collections::HashMap;
 
 use lnix_domain::{
-    DevShellRuntime, DevShellRuntimeOverride, TaskName, interpolate_command,
+    DevShellRuntime, DevShellRuntimeOverride, TaskDef, TaskName, interpolate_command, list_tasks,
     resolve_effective_dev_shell_runtime, validate_config,
 };
 
@@ -10,13 +13,47 @@ use crate::error::ApplicationError;
 use crate::event::UseCaseEvent;
 use crate::runtime::{emit_docker_runtime_diagnostics, prepare_docker_image_with_events};
 
-/// Looks up `task_name`, interpolates `args` into its commands, and
-/// runs them sequentially in `nix develop` or an isolated Docker
-/// container. Returns the task's exit code.
+/// Runs the task named by `task_name`, or — when `task_name` is
+/// `None` — lists the tasks declared in `lazynix.yaml` and returns.
 ///
 /// Unlike the flake-generating commands, tasks read the config as-is:
 /// no pinned resolution, no dotenv check, no flake regeneration.
 pub fn task(
+    d: &Deps,
+    task_name: Option<&str>,
+    args: &[String],
+    runtime_override: Option<DevShellRuntimeOverride>,
+) -> Result<i32, ApplicationError> {
+    match task_name {
+        Some(name) => run_named_task(d, name, args, runtime_override),
+        None => list_available_tasks(d),
+    }
+}
+
+/// Reads the config, reports the sorted list of declared tasks via
+/// [`UseCaseEvent::TaskList`], and exits successfully without
+/// touching Nix — discovery should never require a working flake.
+fn list_available_tasks(d: &Deps) -> Result<i32, ApplicationError> {
+    d.reporter.report(&UseCaseEvent::ReadingConfig);
+    let config = d.repo.read_config()?;
+
+    d.reporter.report(&UseCaseEvent::ValidatingConfig);
+    for diagnostic in validate_config(&config).map_err(lnix_domain::ConfigError::from)? {
+        d.reporter
+            .report(&UseCaseEvent::ConfigDiagnostic(diagnostic.to_string()));
+    }
+
+    let summaries = config
+        .dev_shell
+        .task
+        .as_ref()
+        .map(list_tasks)
+        .unwrap_or_default();
+    d.reporter.report(&UseCaseEvent::TaskList(summaries));
+    Ok(0)
+}
+
+fn run_named_task(
     d: &Deps,
     task_name: &str,
     args: &[String],
@@ -45,7 +82,10 @@ pub fn task(
         .ok_or(ApplicationError::NoTasksDefined)?;
     let task_def = tasks
         .get(&task_name)
-        .ok_or_else(|| ApplicationError::TaskNotFound(task_name.to_string()))?;
+        .ok_or_else(|| ApplicationError::TaskNotFound {
+            name: task_name.to_string(),
+            available: available_tasks_summary(tasks),
+        })?;
 
     let commands = interpolate_command(&task_def.commands, args);
     let task_description = task_def.description.clone();
@@ -74,6 +114,20 @@ pub fn task(
     }
 }
 
+/// Renders `tasks`' names as a comma-separated list for the "not
+/// found" error, sorted so the message is deterministic.
+fn available_tasks_summary(tasks: &HashMap<TaskName, TaskDef>) -> String {
+    let names: Vec<String> = list_tasks(tasks)
+        .into_iter()
+        .map(|summary| summary.name.to_string())
+        .collect();
+    if names.is_empty() {
+        "(none defined)".to_string()
+    } else {
+        names.join(", ")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -85,7 +139,7 @@ mod tests {
     fn interpolates_args_and_runs_the_task_in_nix_by_default() {
         let m = Mocks::with_config(config_from_yaml(TASK_CONFIG));
 
-        let code = task(&m.deps(), "greet", &["world".to_string()], None).unwrap();
+        let code = task(&m.deps(), Some("greet"), &["world".to_string()], None).unwrap();
 
         assert_eq!(code, 0);
         assert_eq!(
@@ -105,7 +159,7 @@ mod tests {
 
         let code = task(
             &m.deps(),
-            "greet",
+            Some("greet"),
             &["docker".to_string()],
             Some(DevShellRuntimeOverride::Docker),
         )
@@ -125,28 +179,70 @@ mod tests {
             "devShell:\n  package:\n    stable:\n      - name: bash\n",
         ));
 
-        let result = task(&m.deps(), "greet", &[], None);
+        let result = task(&m.deps(), Some("greet"), &[], None);
 
         assert!(matches!(result, Err(ApplicationError::NoTasksDefined)));
     }
 
     #[test]
-    fn errors_when_the_task_is_not_found() {
+    fn errors_when_the_task_is_not_found_and_lists_available_tasks() {
         let m = Mocks::with_config(config_from_yaml(TASK_CONFIG));
 
-        let result = task(&m.deps(), "nonexistent", &[], None);
+        let result = task(&m.deps(), Some("nonexistent"), &[], None);
 
-        assert!(
-            matches!(result, Err(ApplicationError::TaskNotFound(name)) if name == "nonexistent")
-        );
+        assert!(matches!(
+            &result,
+            Err(ApplicationError::TaskNotFound { name, available })
+                if name == "nonexistent" && available == "greet"
+        ));
     }
 
     #[test]
     fn rejects_invalid_task_name_before_reading_config() {
         let m = Mocks::with_missing_config();
 
-        let result = task(&m.deps(), "bad@name", &[], None);
+        let result = task(&m.deps(), Some("bad@name"), &[], None);
 
         assert!(matches!(result, Err(ApplicationError::InvalidInput(_))));
+    }
+
+    #[test]
+    fn lists_tasks_sorted_by_name_without_touching_nix() {
+        let config = "devShell:\n  package:\n    stable:\n      - name: bash\n  task:\n    zeta:\n      commands:\n        - echo z\n    alpha:\n      description: First task\n      commands:\n        - echo a\n";
+        let m = Mocks::with_config(config_from_yaml(config));
+
+        let code = task(&m.deps(), None, &[], None).unwrap();
+
+        assert_eq!(code, 0);
+        assert!(m.nix.run_task_commands().is_none());
+        assert!(m.docker_container_runner.executed_task_commands().is_none());
+        let events = m.reporter.events();
+        let listed = events.iter().find_map(|e| match e {
+            UseCaseEvent::TaskList(tasks) => Some(tasks.clone()),
+            _ => None,
+        });
+        let names: Vec<String> = listed
+            .expect("TaskList event should be reported")
+            .iter()
+            .map(|t| t.name.to_string())
+            .collect();
+        assert_eq!(names, vec!["alpha".to_string(), "zeta".to_string()]);
+    }
+
+    #[test]
+    fn lists_empty_when_no_tasks_are_defined() {
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  package:\n    stable:\n      - name: bash\n",
+        ));
+
+        let code = task(&m.deps(), None, &[], None).unwrap();
+
+        assert_eq!(code, 0);
+        let events = m.reporter.events();
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, UseCaseEvent::TaskList(tasks) if tasks.is_empty()))
+        );
     }
 }

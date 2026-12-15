@@ -13,7 +13,7 @@
 //! (persistence, gateway) target domain ports and live in `lnix-infra`.
 
 use lnix_app::{ReporterPort, UseCaseEvent};
-use lnix_domain::{format_validation_result, format_validation_result_verbose};
+use lnix_domain::{TaskSummary, format_validation_result, format_validation_result_verbose};
 
 pub struct TerminalPresenter;
 
@@ -49,6 +49,10 @@ fn render_event(event: &UseCaseEvent) -> Vec<String> {
         }
         UseCaseEvent::GeneratingFlake => vec!["Generating flake.nix...".to_string()],
         UseCaseEvent::FlakeGenerated => vec!["✓ flake.nix generated successfully".to_string()],
+        UseCaseEvent::GitIntentToAddApplied { paths } => vec![format!(
+            "✓ Registered {} with git (git add --intent-to-add) so Nix can read it",
+            paths.join(", ")
+        )],
         UseCaseEvent::UpdatingLock => vec!["Updating flake.lock...".to_string()],
         UseCaseEvent::LockUpdated => vec!["flake.lock updated successfully".to_string()],
         UseCaseEvent::LockUpdateSkipped => {
@@ -84,6 +88,7 @@ fn render_event(event: &UseCaseEvent) -> Vec<String> {
             lines.push(String::new());
             lines
         }
+        UseCaseEvent::TaskList(tasks) => render_task_list(tasks),
         UseCaseEvent::NoPackagesToValidate => vec!["No packages to validate.".to_string()],
         UseCaseEvent::ValidationReport { result, verbose } => {
             let text = if *verbose {
@@ -110,7 +115,49 @@ fn render_event(event: &UseCaseEvent) -> Vec<String> {
         UseCaseEvent::EnteringTestRun => {
             vec![String::new(), "Running tests...".to_string()]
         }
+        UseCaseEvent::FlakeCheckUpToDate => {
+            vec!["✓ flake.nix is up to date with lazynix.yaml".to_string()]
+        }
+        UseCaseEvent::FlakeCheckOutOfDate { diff } => {
+            let mut lines = vec![
+                "✗ flake.nix is out of date with lazynix.yaml".to_string(),
+                "  run `lnix generate` to regenerate it".to_string(),
+            ];
+            if !diff.is_empty() {
+                lines.push(String::new());
+                lines.extend(diff.lines().map(str::to_string));
+            }
+            lines
+        }
+        UseCaseEvent::FlakeCheckMissing => vec![
+            "✗ flake.nix does not exist".to_string(),
+            "  run `lnix generate` to create it".to_string(),
+        ],
     }
+}
+
+/// Renders the tasks declared in `lazynix.yaml`, sorted by name, with
+/// their descriptions aligned in a column.
+fn render_task_list(tasks: &[TaskSummary]) -> Vec<String> {
+    if tasks.is_empty() {
+        return vec!["No tasks defined in lazynix.yaml.".to_string()];
+    }
+
+    let name_width = tasks
+        .iter()
+        .map(|t| t.name.as_str().len())
+        .max()
+        .unwrap_or(0);
+    let mut lines = vec!["Available tasks:".to_string()];
+    for t in tasks {
+        match t.description.as_deref() {
+            Some(desc) if !desc.is_empty() => {
+                lines.push(format!("  {:name_width$}  {desc}", t.name.as_str()));
+            }
+            _ => lines.push(format!("  {}", t.name)),
+        }
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -180,6 +227,20 @@ mod tests {
         assert_eq!(
             render_event(&UseCaseEvent::FlakeGenerated),
             vec!["✓ flake.nix generated successfully".to_string()]
+        );
+    }
+
+    #[test]
+    fn renders_git_intent_to_add_applied_with_joined_paths() {
+        let event = UseCaseEvent::GitIntentToAddApplied {
+            paths: vec!["flake.nix".to_string(), "flake.lock".to_string()],
+        };
+        assert_eq!(
+            render_event(&event),
+            vec![
+                "✓ Registered flake.nix, flake.lock with git (git add --intent-to-add) so Nix can read it"
+                    .to_string()
+            ]
         );
     }
 
@@ -275,6 +336,36 @@ mod tests {
     }
 
     #[test]
+    fn renders_task_list_sorted_with_aligned_descriptions() {
+        let event = UseCaseEvent::TaskList(vec![
+            TaskSummary {
+                name: "build".parse().unwrap(),
+                description: Some("Compile everything".to_string()),
+            },
+            TaskSummary {
+                name: "zz".parse().unwrap(),
+                description: None,
+            },
+        ]);
+        assert_eq!(
+            render_event(&event),
+            vec![
+                "Available tasks:".to_string(),
+                "  build  Compile everything".to_string(),
+                "  zz".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn renders_task_list_empty_message_when_no_tasks() {
+        assert_eq!(
+            render_event(&UseCaseEvent::TaskList(Vec::new())),
+            vec!["No tasks defined in lazynix.yaml.".to_string()]
+        );
+    }
+
+    #[test]
     fn renders_no_packages_to_validate_line() {
         assert_eq!(
             render_event(&UseCaseEvent::NoPackagesToValidate),
@@ -352,6 +443,57 @@ mod tests {
         assert_eq!(
             render_event(&UseCaseEvent::EnteringTestRun),
             vec![String::new(), "Running tests...".to_string()]
+        );
+    }
+
+    #[test]
+    fn renders_flake_check_up_to_date_as_a_single_success_line() {
+        assert_eq!(
+            render_event(&UseCaseEvent::FlakeCheckUpToDate),
+            vec!["✓ flake.nix is up to date with lazynix.yaml".to_string()]
+        );
+    }
+
+    #[test]
+    fn renders_flake_check_missing_with_a_remediation_hint() {
+        assert_eq!(
+            render_event(&UseCaseEvent::FlakeCheckMissing),
+            vec![
+                "✗ flake.nix does not exist".to_string(),
+                "  run `lnix generate` to create it".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn renders_flake_check_out_of_date_with_the_diff_appended() {
+        let event = UseCaseEvent::FlakeCheckOutOfDate {
+            diff: "  line 1:\n    expected: a\n    actual:   b".to_string(),
+        };
+        assert_eq!(
+            render_event(&event),
+            vec![
+                "✗ flake.nix is out of date with lazynix.yaml".to_string(),
+                "  run `lnix generate` to regenerate it".to_string(),
+                String::new(),
+                "  line 1:".to_string(),
+                "    expected: a".to_string(),
+                "    actual:   b".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn renders_flake_check_out_of_date_without_diff_when_empty() {
+        let event = UseCaseEvent::FlakeCheckOutOfDate {
+            diff: String::new(),
+        };
+        assert_eq!(
+            render_event(&event),
+            vec![
+                "✗ flake.nix is out of date with lazynix.yaml".to_string(),
+                "  run `lnix generate` to regenerate it".to_string(),
+            ]
         );
     }
 

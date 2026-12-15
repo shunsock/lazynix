@@ -44,7 +44,7 @@ fn route(command: Commands, d: &Deps) -> Result<i32, ApplicationError> {
     match command {
         Commands::Init { force } => lnix_app::init(d, force),
         Commands::Update => lnix_app::update(d),
-        Commands::Generate => lnix_app::generate(d),
+        Commands::Generate { check } => lnix_app::generate(d, check),
         Commands::Develop { update, runtime } => {
             lnix_app::develop(d, update, to_runtime_override(runtime))
         }
@@ -60,8 +60,12 @@ fn route(command: Commands, d: &Deps) -> Result<i32, ApplicationError> {
         Commands::Task {
             runtime,
             task_name,
+            list,
             args,
-        } => lnix_app::task(d, &task_name, &args, to_runtime_override(runtime)),
+        } => {
+            let name = if list { None } else { task_name.as_deref() };
+            lnix_app::task(d, name, &args, to_runtime_override(runtime))
+        }
         Commands::Lint { verbose, arch } => lnix_app::lint(d, verbose, arch.as_deref()),
         Commands::Search {
             package_name,
