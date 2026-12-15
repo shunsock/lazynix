@@ -152,6 +152,12 @@ devShell:
         value: "true"
 ```
 
+Each `envvar.value` is emitted as `export NAME="value"`: `\`, `"`, and
+`` ` `` are escaped automatically, so values containing spaces or shell
+metacharacters (e.g. `value: "postgres://u:p@h/db?a=1&b=2"`) are passed
+through intact. `$` is left alone, so `$VAR`-style expansion still
+works (e.g. `value: $PWD/bin:$PATH`).
+
 `devShell.package` is optional; omit it entirely for a shell built only
 from `env`, `task`, or `shellHook` (e.g. `devShell: {shellHook: [...]}`).
 
