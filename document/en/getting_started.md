@@ -365,7 +365,7 @@ devShell:
 ```
 
 - **`env.dotenv`** --- a list of `.env` files to load, in order. Later files override earlier ones, so a gitignored `.env.local` can override values committed in `.env`. A plain entry (`- .env`) is required: validation fails if the file is missing. Use the `{path, optional: true}` form for a file that may not exist yet, such as a gitignored `.env.local` on a fresh clone.
-- **`env.envvar`** --- variables defined directly in `lazynix.yaml`, each with a `name` and `value`. Use this for values that are the same for every developer and do not need a `.env` file.
+- **`env.envvar`** --- variables defined directly in `lazynix.yaml`, each with a `name` and `value`. Use this for values that are the same for every developer and do not need a `.env` file. Each value is emitted as `export NAME="value"`, with `\`, `"`, and `` ` `` escaped automatically, so values containing spaces or shell metacharacters (e.g. `value: "postgres://u:p@h/db?a=1&b=2"`) are passed through intact. `$` is left alone, so `$VAR`-style expansion still works (e.g. `value: $PWD/bin:$PATH`).
 
 Both sources feed the same environment, so variables from `env.dotenv` and `env.envvar` are available together whenever you run `lnix develop`, `lnix run`, or `lnix test` --- each of these regenerates `flake.nix` from your current `lazynix.yaml` before running. `lnix run --no-regen` skips that regeneration, and `lnix task` never regenerates `flake.nix` at all, so after changing `env` run `lnix generate` (or a regenerating `lnix develop`/`lnix run`) once first, or the command will still see the previous environment.
 

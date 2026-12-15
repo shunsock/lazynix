@@ -44,10 +44,30 @@ fn indent(text: &str, prefix: &str) -> String {
         .join("\n")
 }
 
+/// Escapes `value` for a double-quoted shell string: `\` must be
+/// escaped before `"` and `` ` ``, or the backslashes inserted for
+/// those would themselves be re-escaped.
+///
+/// `$` is deliberately left untouched: `export NAME="value"` keeps `$`
+/// expansion working, which users rely on for values such as
+/// `$PWD/bin:$PATH` (see README/document "envvar" section).
+fn escape_envvar_value(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('`', "\\`")
+}
+
 fn render_envvar_export(envvars: &[EnvVar]) -> String {
     envvars
         .iter()
-        .map(|envvar| format!("            export {}={}", envvar.name, envvar.value))
+        .map(|envvar| {
+            format!(
+                "            export {}=\"{}\"",
+                envvar.name,
+                escape_envvar_value(&envvar.value)
+            )
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -198,6 +218,73 @@ devShell:
         assert!(dotenv_pos < envvar_pos);
         assert!(envvar_pos < alias_pos);
         assert!(alias_pos < user_pos);
+    }
+
+    #[test]
+    fn quotes_envvar_value_containing_whitespace() {
+        let config = config_from_yaml(
+            r#"
+devShell:
+  package:
+    stable:
+      - name: bash
+  env:
+    envvar:
+      - name: GREETING
+        value: hello world
+"#,
+        );
+
+        let hook = compose_shell_hook(&config);
+
+        assert!(hook.contains("export GREETING=\"hello world\""));
+    }
+
+    #[test]
+    fn quotes_envvar_value_containing_shell_metacharacters() {
+        let config = config_from_yaml(
+            r#"
+devShell:
+  package:
+    stable:
+      - name: bash
+  env:
+    envvar:
+      - name: DATABASE_URL
+        value: "postgres://u:p@h/db?a=1&b=2"
+"#,
+        );
+
+        let hook = compose_shell_hook(&config);
+
+        assert!(hook.contains("export DATABASE_URL=\"postgres://u:p@h/db?a=1&b=2\""));
+    }
+
+    #[test]
+    fn keeps_dollar_expansion_working_in_envvar_value() {
+        let config = config_from_yaml(
+            r#"
+devShell:
+  package:
+    stable:
+      - name: bash
+  env:
+    envvar:
+      - name: PATH
+        value: $PWD/bin:$PATH
+"#,
+        );
+
+        let hook = compose_shell_hook(&config);
+
+        assert!(hook.contains("export PATH=\"$PWD/bin:$PATH\""));
+    }
+
+    #[test]
+    fn escapes_double_quote_backslash_and_backtick_in_envvar_value() {
+        let escaped = escape_envvar_value(r#"a"b\c`d"#);
+
+        assert_eq!(escaped, r#"a\"b\\c\`d"#);
     }
 
     #[test]
