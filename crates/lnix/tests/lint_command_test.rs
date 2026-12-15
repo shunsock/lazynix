@@ -197,3 +197,20 @@ fn test_lint_command_invalid_yaml_syntax() {
         .assert()
         .failure();
 }
+
+#[test]
+fn test_lint_command_rejects_duplicate_package_declaration() {
+    let temp_dir = setup_test_dir_with_config(
+        "devShell:\n  package:\n    stable:\n      - name: go\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
+    );
+
+    lnix_cmd()
+        .arg("-C")
+        .arg(temp_dir.path())
+        .arg("lint")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "Package 'go' is declared more than once (stable, pinned@1.21.13)",
+        ));
+}

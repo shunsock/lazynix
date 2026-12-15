@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 
 use lnix_domain::{
-    NixError, PackageName, PackageValidationError, PinnedPackageEntry, ValidationResult,
-    classify_nix_eval_error,
+    ConfigError, NixError, PackageName, PackageValidationError, PinnedPackageEntry,
+    ValidationResult, classify_nix_eval_error, validate_config,
 };
 
 use crate::deps::Deps;
@@ -27,6 +27,9 @@ struct PinnedVerification {
 /// never rewrites `lazynix.yaml`. Exit code 1 when any package fails.
 pub fn lint(d: &Deps, verbose: bool, arch: Option<&str>) -> Result<i32, ApplicationError> {
     let config = d.repo.read_config()?;
+    // NOTE: diagnostics are dropped because lint reports the empty
+    // package list through its own NoPackagesToValidate event.
+    validate_config(&config).map_err(ConfigError::from)?;
 
     let package = &config.dev_shell.package;
     let channel_names = package
@@ -147,6 +150,23 @@ mod tests {
                 .iter()
                 .any(|e| matches!(e, UseCaseEvent::NoPackagesToValidate))
         );
+    }
+
+    #[test]
+    fn duplicate_package_declaration_is_rejected_before_nix_eval() {
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  package:\n    stable:\n      - name: go\n    unstable:\n      - name: go\n",
+        ));
+
+        let err = lint(&m.deps(), false, None).unwrap_err();
+
+        assert!(matches!(
+            err,
+            ApplicationError::Config(ConfigError::Invalid(
+                lnix_domain::ValidationError::DuplicatePackageName { .. }
+            ))
+        ));
+        assert!(m.nix_eval.allow_unfree_calls().is_empty());
     }
 
     #[test]

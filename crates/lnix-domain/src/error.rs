@@ -101,6 +101,19 @@ pub enum ValidationError {
         second_name = .0.second_name, second_version = .0.second_version, encoded = .0.encoded
     )]
     PinnedBindingNameCollision(Box<PinnedNameCollision>),
+
+    /// The same package name is declared more than once across
+    /// `stable`/`unstable`/`pinned` (or twice within `pinned` under
+    /// different versions). `occurrences` labels each declaration,
+    /// e.g. `["stable", "pinned@1.21.13"]`.
+    #[error(
+        "Package '{name}' is declared more than once ({}); keep exactly one declaration so the intended version is the one on PATH",
+        occurrences.join(", ")
+    )]
+    DuplicatePackageName {
+        name: String,
+        occurrences: Vec<String>,
+    },
 }
 
 /// The two pinned `(name, version)` pairs that encoded to the same flake
@@ -132,14 +145,6 @@ pub enum Diagnostic {
     /// A shellAlias entry escapes the project workspace and will not be
     /// mounted inside an isolated Docker container.
     DockerUnmountedShellAliasPath(String),
-    /// The same package name is declared more than once across
-    /// `stable`/`unstable`/`pinned` (or twice within `pinned` under
-    /// different versions). `occurrences` labels each declaration,
-    /// e.g. `["stable", "pinned@1.21.13"]`.
-    DuplicatePackageName {
-        name: String,
-        occurrences: Vec<String>,
-    },
 }
 
 impl std::fmt::Display for Diagnostic {
@@ -153,11 +158,6 @@ impl std::fmt::Display for Diagnostic {
             Diagnostic::DockerUnmountedShellAliasPath(path) => write!(
                 f,
                 "Shell alias path '{path}' points outside the project workspace and will not be mounted inside the Docker container"
-            ),
-            Diagnostic::DuplicatePackageName { name, occurrences } => write!(
-                f,
-                "Package '{name}' is declared more than once ({}); buildInputs listing order, not your intent, decides which one wins on PATH",
-                occurrences.join(", ")
             ),
         }
     }

@@ -400,19 +400,18 @@ Workflow:
    and that concrete version — not the loose string you wrote — is
    what's sent to the Devbox resolve API and embedded in `flake.nix`.
 
-#### ⚠️ Avoid declaring the same package more than once
+#### ⛔ Each package may be declared only once
 
-`buildInputs` ordering — not which section you wrote it in — decides
-which entry wins on `PATH` when the same package name appears more
-than once (e.g. pinned `go` *and* stable `go`, or two `pinned` entries
-for `go` at different versions). A pin declared alongside a
-same-named `stable`/`unstable` entry, or a second `pinned` entry for
-that name, can therefore be silently shadowed instead of taking
-effect. `lnix generate`/`develop`/`run`/`test`/`task` now print a
-warning diagnostic when this happens:
+`buildInputs` ordering — not which section you wrote it in — would
+decide which entry wins on `PATH` when the same package name appears
+more than once (e.g. pinned `go` *and* stable `go`, or two `pinned`
+entries for `go` at different versions), so a pin could be silently
+shadowed. LazyNix therefore rejects such configs: `lnix generate`,
+`develop`, `run`, `test`, `task`, and `lint` fail before touching
+`flake.nix` or invoking Nix:
 
 ```text
-Package 'go' is declared more than once (stable, pinned@1.21.13); buildInputs listing order, not your intent, decides which one wins on PATH
+Package 'go' is declared more than once (stable, pinned@1.21.13); keep exactly one declaration so the intended version is the one on PATH
 ```
 
 Remove the unwanted entry (or the duplicate `pinned` version) so only

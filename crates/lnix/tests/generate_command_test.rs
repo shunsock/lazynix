@@ -163,3 +163,22 @@ fn test_generate_check_fails_and_leaves_flake_untouched_when_out_of_date() {
         "generate --check must never write flake.nix"
     );
 }
+
+#[test]
+fn test_generate_rejects_duplicate_package_without_writing_flake() {
+    let temp_dir = setup_test_dir_with_config(
+        "devShell:\n  package:\n    stable:\n      - name: ripgrep\n    unstable:\n      - name: ripgrep\n",
+    );
+
+    lnix_cmd()
+        .arg("-C")
+        .arg(temp_dir.path())
+        .arg("generate")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "Package 'ripgrep' is declared more than once (stable, unstable)",
+        ));
+
+    assert!(!temp_dir.path().join("flake.nix").exists());
+}

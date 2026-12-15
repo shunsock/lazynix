@@ -41,31 +41,31 @@ pub fn validate_config(config: &DevShellDefinition) -> Result<Vec<Diagnostic>, V
         ValidationError::PinnedBindingNameCollision(Box::new(c))
     })?;
 
-    let mut diagnostics = Vec::new();
     let package = &config.dev_shell.package;
+    reject_duplicate_package_names(package)?;
+
+    let mut diagnostics = Vec::new();
     let has_no_packages =
         package.stable.is_empty() && package.unstable.is_empty() && package.pinned.is_empty();
     if has_no_packages {
         diagnostics.push(Diagnostic::NoPackages);
     }
-    diagnostics.extend(diagnose_duplicate_package_names(package));
 
     Ok(diagnostics)
 }
 
-/// Finds package names declared more than once across `stable`,
+/// Rejects package names declared more than once across `stable`,
 /// `unstable`, and `pinned` (including twice within `pinned` under
 /// different versions).
 ///
 /// `buildInputs` ordering, not declaration intent, decides which
 /// entry wins on `PATH` (see `render_build_inputs`), so a pinned
-/// version can be silently shadowed by a channel package of the same
-/// name. This only warns rather than rejecting the config, since
-/// rejecting would be a breaking change for existing setups.
+/// version could otherwise be silently shadowed by a channel package
+/// of the same name.
 ///
-/// Grouped through a `BTreeMap` keyed by name so the returned
-/// diagnostics are in a deterministic (alphabetical) order.
-fn diagnose_duplicate_package_names(package: &crate::Package) -> Vec<Diagnostic> {
+/// Grouped through a `BTreeMap` keyed by name so the first reported
+/// duplicate is deterministic (alphabetical).
+fn reject_duplicate_package_names(package: &crate::Package) -> Result<(), ValidationError> {
     let mut by_name: std::collections::BTreeMap<String, Vec<String>> = Default::default();
 
     for entry in &package.stable {
@@ -87,11 +87,15 @@ fn diagnose_duplicate_package_names(package: &crate::Package) -> Vec<Diagnostic>
             .push(format!("pinned@{}", entry.version));
     }
 
-    by_name
+    match by_name
         .into_iter()
-        .filter(|(_, occurrences)| occurrences.len() > 1)
-        .map(|(name, occurrences)| Diagnostic::DuplicatePackageName { name, occurrences })
-        .collect()
+        .find(|(_, occurrences)| occurrences.len() > 1)
+    {
+        Some((name, occurrences)) => {
+            Err(ValidationError::DuplicatePackageName { name, occurrences })
+        }
+        None => Ok(()),
+    }
 }
 
 /// Finds `env.dotenv` and `shellAlias` entries that escape the project
@@ -334,22 +338,22 @@ mod tests {
     }
 
     #[test]
-    fn warns_on_two_pinned_versions_of_the_same_package() {
+    fn rejects_two_pinned_versions_of_the_same_package() {
         // NOTE: not a name-encoding collision, but still a duplicate
-        // pin that should warn.
+        // pin that must be rejected.
         let config = parse_pinned(&[("go", "1.1"), ("go", "1.10")]);
 
-        assert_eq!(
-            validate_config(&config).unwrap(),
-            vec![Diagnostic::DuplicatePackageName {
+        assert_rejects(
+            &config,
+            ValidationError::DuplicatePackageName {
                 name: "go".to_string(),
                 occurrences: vec!["pinned@1.1".to_string(), "pinned@1.10".to_string()],
-            }]
+            },
         );
     }
 
     #[test]
-    fn warns_when_a_pinned_package_shadows_a_stable_one() {
+    fn rejects_a_pinned_package_shadowing_a_stable_one() {
         let yaml = r#"
 devShell:
   package:
@@ -361,17 +365,17 @@ devShell:
 "#;
         let config = parse(yaml);
 
-        assert_eq!(
-            validate_config(&config).unwrap(),
-            vec![Diagnostic::DuplicatePackageName {
+        assert_rejects(
+            &config,
+            ValidationError::DuplicatePackageName {
                 name: "go".to_string(),
                 occurrences: vec!["stable".to_string(), "pinned@1.21.13".to_string()],
-            }]
+            },
         );
     }
 
     #[test]
-    fn warns_when_the_same_name_is_declared_stable_and_unstable() {
+    fn rejects_the_same_name_declared_stable_and_unstable() {
         let yaml = r#"
 devShell:
   package:
@@ -382,12 +386,12 @@ devShell:
 "#;
         let config = parse(yaml);
 
-        assert_eq!(
-            validate_config(&config).unwrap(),
-            vec![Diagnostic::DuplicatePackageName {
+        assert_rejects(
+            &config,
+            ValidationError::DuplicatePackageName {
                 name: "ripgrep".to_string(),
                 occurrences: vec!["stable".to_string(), "unstable".to_string()],
-            }]
+            },
         );
     }
 
