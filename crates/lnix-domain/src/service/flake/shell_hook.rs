@@ -80,7 +80,7 @@ fn render_shell_alias_loading(alias_files: &[String]) -> String {
             format!(
                 r#"            # Load shell aliases: {}
             if [ -f "{}" ]; then
-                eval "$(grep '^alias ' "{}" 2>/dev/null || true)"
+                eval "$(grep -E '^[[:space:]]*alias ' "{}" 2>/dev/null || true)"
             fi"#,
                 file, resolved_path, resolved_path
             )
@@ -223,6 +223,26 @@ devShell:
         assert!(dotenv_pos < envvar_pos);
         assert!(envvar_pos < alias_pos);
         assert!(alias_pos < user_pos);
+    }
+
+    #[test]
+    fn alias_grep_pattern_matches_indented_alias_lines() {
+        // SEE: indented alias lines must still match; a bare
+        // `grep '^alias '` would silently drop them.
+        let config = config_from_yaml(
+            r#"
+devShell:
+  package:
+    stable:
+      - name: bash
+  shellAlias:
+    - ./aliases.sh
+"#,
+        );
+
+        let hook = compose_shell_hook(&config);
+
+        assert!(hook.contains("grep -E '^[[:space:]]*alias '"));
     }
 
     #[test]

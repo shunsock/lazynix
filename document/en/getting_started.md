@@ -391,6 +391,9 @@ Path resolution happens at shell start-up, not at flake-generation time:
 
 If a referenced file does not exist at start-up, LazyNix silently skips it — so you can list optional personal alias files (like `~/.bash_aliases`) without breaking teammates who do not have them.
 
+Only lines matching `alias NAME=...` are extracted, even when
+indented; shell functions and any other code in the file are ignored.
+
 ## What You Have Learned
 
 In this guide, you have:
