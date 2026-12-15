@@ -59,7 +59,10 @@ fn generate_registers_flake_nix_as_intent_to_add_in_a_fresh_git_repo() {
         .arg("generate")
         .assert()
         .success()
-        .stdout(predicate::str::contains("git add --intent-to-add"));
+        // NOTE: this is progress narration, not generate's product
+        // NOTE: (the written flake.nix), so it belongs on stderr.
+        .stdout(predicate::str::contains("git add --intent-to-add").not())
+        .stderr(predicate::str::contains("git add --intent-to-add"));
 
     let status = git_status_porcelain(temp_dir.path());
     assert!(

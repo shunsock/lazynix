@@ -90,8 +90,10 @@ fn render_shell_alias_loading(alias_files: &[String]) -> String {
 }
 
 fn render_user_hook(shell_hook: &[String]) -> String {
+    // CONSTRAINT: this default banner line must redirect to stderr。
+    // REASON: it runs before `<cmd>`, so stdout would leak into it。
     if shell_hook.is_empty() {
-        return String::from("            echo \"Welcome to LazyNix DevShell!\"");
+        return String::from("            echo \"Welcome to LazyNix DevShell!\" >&2");
     }
     shell_hook
         .iter()
@@ -185,7 +187,10 @@ mod tests {
 
         let hook = compose_shell_hook(&config);
 
-        assert_eq!(hook, "            echo \"Welcome to LazyNix DevShell!\"");
+        assert_eq!(
+            hook,
+            "            echo \"Welcome to LazyNix DevShell!\" >&2"
+        );
     }
 
     #[test]
