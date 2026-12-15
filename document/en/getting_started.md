@@ -398,6 +398,26 @@ If a referenced file does not exist at start-up, LazyNix silently skips it — s
 Only lines matching `alias NAME=...` are extracted, even when
 indented; shell functions and any other code in the file are ignored.
 
+In interactive bash, aliases are loaded with `eval` as before. In addition, each loaded alias is written as an executable wrapper script at `$PWD/.lazynix/aliases/bin/<alias name>`, and that directory is prepended to `$PATH`. This makes aliases usable where bash would not expand them:
+
+- `lnix run -- <alias> [args...]` works (for example, `alias myalias='echo hello from myalias'` followed by `lnix run -- myalias arg1 arg2` prints `hello from myalias arg1 arg2`).
+- `lnix task` and `lnix test` can use aliases.
+- `lnix run -- zsh` and `lnix run -- fish` can use aliases, because those shells do not inherit bash's alias table but do inherit `$PATH`.
+- Under direnv, the `$PATH` change is carried over, but the bash alias definitions themselves are not.
+- Variables such as `$USER` in an alias value are expanded when the alias runs, not when the wrapper is generated.
+- An alias that shadows its own command (`alias ls='ls --color=auto'`) does not recurse; the wrapper removes only its own directory from `$PATH` before running the real command. Each wrapper uses the absolute path of bash as its shebang, so an alias named `bash` or `sh` does not recurse either.
+- If `.lazynix/aliases/bin` is not writable (for example a read-only mount), the wrappers are skipped silently and `$PATH` is left unchanged.
+
+Add `.lazynix/` to your project's `.gitignore`, since it is generated in your project root.
+
+Known limitations:
+
+1. An alias that refers to another `shellAlias` alias (e.g. `alias ll='la -la'` with `la` also defined) fails with `la: command not found` via the wrapper. Interactive bash still resolves it as before.
+2. Aliases that use shell builtins (`cd`, `export`, `pushd`, ...) run in a separate process, so they do not change the calling shell's state. They still work in interactive bash.
+3. An alias value with an unbalanced quote fails with `unexpected EOF`, both in the wrapper and in native bash alias expansion.
+4. Wrappers are created only for alias names matching `[A-Za-z_][A-Za-z0-9_+-]*` (start with a letter or underscore; letters, digits, `_`, `+` and `-` only). Names such as `.`, `..`, a leading dot, or a leading digit get no wrapper; interactive bash still loads them as before.
+5. If you alias an interpreter LazyNix itself shells out to (`bash` for `lnix test`, `sh` for `lnix task`), that one invocation sees none of your other aliases: the wrapper must drop its whole directory from `$PATH` to avoid recursing into itself, which also hides every other wrapper for that call. Interactive bash is unaffected.
+
 ## What You Have Learned
 
 In this guide, you have:
