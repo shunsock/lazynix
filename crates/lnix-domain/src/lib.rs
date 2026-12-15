@@ -25,7 +25,8 @@ pub mod service;
 pub use definition::{
     DevShell, DevShellDefinition, DevShellRuntime, DevShellRuntimeOverride, DockerContainerConfig,
     DotenvEntry, Env, EnvVar, Package, PackageEntry, PinnedPackageEntry, Settings, TaskDef,
-    diagnose_docker_unmounted_host_paths, resolve_effective_dev_shell_runtime, validate_config,
+    diagnose_docker_discarded_port_mappings, diagnose_docker_unmounted_host_paths,
+    resolve_effective_dev_shell_runtime, validate_config,
 };
 pub use error::{
     ConfigError, Diagnostic, DockerExecutionError, DockerImageBuildFailureDetail, FlakeError,

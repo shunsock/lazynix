@@ -21,6 +21,13 @@ impl DockerNetworkMode {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// Returns `true` for modes in which Docker drops `-p` port
+    /// publishing: `none` has no network to publish on, and `host`
+    /// shares the host's network stack so mappings are discarded.
+    pub fn discards_published_ports(&self) -> bool {
+        matches!(self.0.as_str(), "none" | "host")
+    }
 }
 
 impl Default for DockerNetworkMode {
@@ -84,6 +91,20 @@ mod tests {
             );
         }
         assert_eq!(DockerNetworkMode::default().as_str(), "bridge");
+    }
+
+    #[test]
+    fn only_none_and_host_discard_published_ports() {
+        let discards = |mode: &str| {
+            mode.parse::<DockerNetworkMode>()
+                .unwrap()
+                .discards_published_ports()
+        };
+
+        assert!(discards("none"));
+        assert!(discards("host"));
+        assert!(!discards("bridge"));
+        assert!(!discards("my_custom-net.1"));
     }
 
     #[test]

@@ -85,7 +85,7 @@ devShell:
 | `devShell.docker.arch` | `Option<DockerTargetArch>` | `None` (ホスト追従) | コンテナのターゲット CPU アーキテクチャ。`"x86_64"` (別名 `"amd64"`) / `"aarch64"` (別名 `"arm64"`) |
 | `devShell.docker.workdir` | `DockerWorkdirPath` | `"/workspace"` | コンテナ内の作業ディレクトリおよびプロジェクトマウント先 |
 | `devShell.docker.network` | `DockerNetworkMode` | `"bridge"` | `docker run --network` に渡すネットワークモード (例: `"none"` でネットワーク完全遮断) |
-| `devShell.docker.ports` | `Vec<DockerPortMapping>` | `[]` | `docker run -p` に渡すポートフォワーディング一覧 (例: `"8080:8080"`) |
+| `devShell.docker.ports` | `Vec<DockerPortMapping>` | `[]` | `docker run -p` に渡すポートフォワーディング一覧 (例: `"8080:8080"`)。`network` が `"none"` か `"host"` のときは Docker がポート公開を捨てるため、LazyNix は警告を出す |
 
 > **Phase 2 以降の拡張候補**: `docker.readonly: bool` (ワークスペースを read-only マウント)、`docker.passEnv: Vec<EnvVarName>` (ホスト環境変数の明示的透過)、`docker.volumes: Vec<VolumeMount>` (追加マウント)。MVP ではデフォルト隔離を優先し、最小限の表面積から開始する。
 
