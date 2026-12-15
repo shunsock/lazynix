@@ -305,6 +305,8 @@ devShell:
 
 Every developer on your team gets exactly Go 1.21.13, without any drift or repeated network lookups.
 
+> **Note:** Declare each package only once. Listing the same name in more than one of `stable`, `unstable`, and `pinned` (or pinning it twice) is rejected with a validation error, because `buildInputs` order would otherwise decide which version ends up on `PATH`.
+
 > **Note:** `lnix lint` validates `stable`, `unstable`, **and** `pinned` packages. For each `pinned` entry, `lint` additionally asks `nix-versions` whether the requested version can still be resolved — so a typo in the version constraint is caught before the next `lnix develop`. This check bypasses the `flake.nix` cache, so it may also call the Devbox v1 resolve API on every `lint` run.
 
 ## Searching for Available Versions
