@@ -377,7 +377,10 @@ dev shell:
   `description` and a list of `commands`. Run a task with
   `lnix task <name>`. Any trailing arguments are substituted into the
   `{{.CLI_ARGS}}` placeholder inside the task's commands, so a single
-  task can accept variable arguments.
+  task can accept variable arguments. If you pass trailing arguments to
+  a task whose commands have no `{{.CLI_ARGS}}` placeholder, `lnix`
+  prints a warning and runs the commands unchanged — the arguments are
+  not silently dropped.
 
 ```yaml
 devShell:
