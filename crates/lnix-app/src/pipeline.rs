@@ -11,20 +11,27 @@ use crate::deps::Deps;
 use crate::error::ApplicationError;
 use crate::event::UseCaseEvent;
 
-/// A validated config together with the optional registry override that
-/// settings supplied, ready to be rendered into a flake.
+/// A validated config together with the optional registry overrides
+/// that settings supplied, ready to be rendered into a flake.
 pub(crate) struct LoadedConfig {
     pub(crate) config: DevShellDefinition,
-    override_url: Option<String>,
+    override_stable_url: Option<String>,
+    override_unstable_url: Option<String>,
 }
 
 /// Reads, validates, and resolves the config — everything needed before
 /// rendering, but without writing `flake.nix` yet.
 pub(crate) fn load_config(deps: &Deps) -> Result<LoadedConfig, ApplicationError> {
     let settings = deps.repo.read_settings()?;
-    let override_url = settings
-        .and_then(|s| s.override_stable_package)
-        .map(|url| url.as_str().to_string());
+    let (override_stable_url, override_unstable_url) = match settings {
+        Some(s) => (
+            s.override_stable_package
+                .map(|url| url.as_str().to_string()),
+            s.override_unstable_package
+                .map(|url| url.as_str().to_string()),
+        ),
+        None => (None, None),
+    };
 
     deps.reporter.report(&UseCaseEvent::ReadingConfig);
     let mut config = deps.repo.read_config()?;
@@ -42,7 +49,8 @@ pub(crate) fn load_config(deps: &Deps) -> Result<LoadedConfig, ApplicationError>
 
     Ok(LoadedConfig {
         config,
-        override_url,
+        override_stable_url,
+        override_unstable_url,
     })
 }
 
@@ -106,7 +114,11 @@ fn resolve_pinned_packages(
 /// Renders the loaded config and persists it as `flake.nix`.
 pub(crate) fn write_flake(deps: &Deps, loaded: &LoadedConfig) -> Result<(), ApplicationError> {
     deps.reporter.report(&UseCaseEvent::GeneratingFlake);
-    let contents = render_flake(&loaded.config, loaded.override_url.as_deref());
+    let contents = render_flake(
+        &loaded.config,
+        loaded.override_stable_url.as_deref(),
+        loaded.override_unstable_url.as_deref(),
+    );
     deps.flake_writer.write_flake(&contents)?;
     deps.reporter.report(&UseCaseEvent::FlakeGenerated);
     track_generated_flake_with_git(deps);
@@ -132,7 +144,11 @@ pub(crate) fn track_generated_flake_with_git(deps: &Deps) {
 /// the shape `lnix generate --check` needs to fail a CI job when
 /// `lazynix.yaml` was edited but `flake.nix` was not regenerated.
 pub(crate) fn check_flake(deps: &Deps, loaded: &LoadedConfig) -> Result<i32, ApplicationError> {
-    let rendered = render_flake(&loaded.config, loaded.override_url.as_deref());
+    let rendered = render_flake(
+        &loaded.config,
+        loaded.override_stable_url.as_deref(),
+        loaded.override_unstable_url.as_deref(),
+    );
     match deps.flake_reader.read_raw()? {
         None => {
             deps.reporter.report(&UseCaseEvent::FlakeCheckMissing);
@@ -312,7 +328,8 @@ mod tests {
         ));
         let loaded = LoadedConfig {
             config: m.repo.read_config().unwrap(),
-            override_url: None,
+            override_stable_url: None,
+            override_unstable_url: None,
         };
 
         write_flake(&m.deps(), &loaded).unwrap();
@@ -334,7 +351,8 @@ mod tests {
         .with_git_track_outcome(GitTrackOutcome::Tracked(vec!["flake.nix".to_string()]));
         let loaded = LoadedConfig {
             config: m.repo.read_config().unwrap(),
-            override_url: None,
+            override_stable_url: None,
+            override_unstable_url: None,
         };
 
         write_flake(&m.deps(), &loaded).unwrap();
@@ -363,14 +381,15 @@ mod tests {
     fn loaded_from(config: DevShellDefinition) -> LoadedConfig {
         LoadedConfig {
             config,
-            override_url: None,
+            override_stable_url: None,
+            override_unstable_url: None,
         }
     }
 
     #[test]
     fn check_flake_reports_up_to_date_and_returns_zero_when_identical() {
         let config = config_from_yaml("devShell:\n  package:\n    stable:\n      - name: bash\n");
-        let rendered = render_flake(&config, None);
+        let rendered = render_flake(&config, None, None);
         let m = Mocks::with_config(config.clone())
             .with_flake_reader(MockFlakeReader::empty().with_raw(rendered));
 

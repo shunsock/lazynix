@@ -109,4 +109,18 @@ mod tests {
 
         assert!(settings.unwrap().override_stable_package.is_some());
     }
+
+    #[test]
+    fn reads_override_unstable_package_when_present() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("lazynix-settings.yaml"),
+            "override-unstable-package: \"github:myorg/nixpkgs/custom-unstable\"\n",
+        )
+        .unwrap();
+
+        let settings = repository_in(&dir).read_settings().unwrap();
+
+        assert!(settings.unwrap().override_unstable_package.is_some());
+    }
 }

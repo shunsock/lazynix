@@ -490,7 +490,7 @@ devShell:
 "#
         ))
         .unwrap();
-        let rendered = lnix_domain::render_flake(&config, None);
+        let rendered = lnix_domain::render_flake(&config, None, None);
         assert!(rendered.contains("lazynixDockerPinnedPkgs-go-1-21-13.go_1_21"));
 
         let dir = TempDir::new().unwrap();
