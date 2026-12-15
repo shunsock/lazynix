@@ -80,22 +80,29 @@ fi"#,
 pub(super) const SHARED_SHELL_HOOK_SCRIPT_BINDING: &str = "lazynixShellHookScript";
 
 /// Escapes `body` so it survives verbatim inside a Nix indented string
-/// (`'' ... ''`): literal `''` would otherwise close the string early
-/// (e.g. a hook line doing `echo ''`), and literal `${` would otherwise
+/// (`'' ... ''`): every `'` could otherwise close the string early
+/// (e.g. a hook line doing `echo ''`), and every `${` could otherwise
 /// trigger Nix antiquotation (e.g. `${HOME}` raising "undefined
-/// variable HOME") instead of staying a shell parameter expansion.
+/// variable HOME") instead of staying a shell parameter expansion. A
+/// bare `$` (as in `$PWD`, `$(cmd)`, `$((expr))`) is never special in
+/// Nix and is left untouched, keeping generated scripts readable.
 ///
-/// CONSTRAINT: `''` must be escaped to `'''` before `${` is escaped to
-/// `''${`, since escaping `${` first would plant fresh `''` sequences
-/// that the `''` pass would then mangle.
-///
-/// Both substitutions are exactly what the Nix indented-string grammar
-/// defines as the escape forms, so Nix's own parser reconstructs the
-/// original, unescaped `body` byte-for-byte once it evaluates the
-/// string — this function only changes how the body must be *spelled*
-/// in `flake.nix` source, never the shell script that ultimately runs.
+/// CONSTRAINT: `'` must be escaped one character at a time via Nix's
+/// per-character form `''\'`, never by pairing up runs of `''` into
+/// `'''`.
+/// REASON: pairing is ambiguous whenever an odd number of quotes
+/// immediately precedes `${`; confirmed broken via `nix eval`.
 fn escape_for_nix_indented_string(body: &str) -> String {
-    body.replace("''", "'''").replace("${", "''${")
+    let mut escaped = String::with_capacity(body.len());
+    let mut chars = body.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\'' => escaped.push_str(r"''\'"),
+            '$' if chars.peek() == Some(&'{') => escaped.push_str(r"''\$"),
+            other => escaped.push(other),
+        }
+    }
+    escaped
 }
 
 /// Renders the `let` binding `lazynixShellHookScript = '' ... '';`.
@@ -195,24 +202,33 @@ devShell:
     }
 
     #[test]
-    fn escapes_double_single_quote_to_triple() {
+    fn escapes_each_single_quote_independently() {
         let escaped = escape_for_nix_indented_string("echo ''");
 
-        assert_eq!(escaped, "echo '''");
+        assert_eq!(escaped, concat!("echo ", r"''\'", r"''\'"));
     }
 
     #[test]
     fn escapes_dollar_brace_to_prevent_antiquotation() {
         let escaped = escape_for_nix_indented_string("echo ${HOME}");
 
-        assert_eq!(escaped, "echo ''${HOME}");
+        assert_eq!(escaped, concat!("echo ", r"''\$", "{HOME}"));
     }
 
     #[test]
-    fn escapes_double_single_quote_before_dollar_brace() {
-        let escaped = escape_for_nix_indented_string("echo ''${HOME}");
+    fn leaves_bare_dollar_sign_untouched() {
+        let escaped = escape_for_nix_indented_string("echo $PWD $(pwd) $((1 + 1))");
 
-        assert_eq!(escaped, "echo '''''${HOME}");
+        assert_eq!(escaped, "echo $PWD $(pwd) $((1 + 1))");
+    }
+
+    #[test]
+    fn escapes_an_odd_number_of_quotes_before_a_dollar_sign() {
+        // SEE: pairing `''` into `'''` cannot represent an odd quote
+        // run before `$`; confirmed broken via `nix eval` otherwise.
+        let escaped = escape_for_nix_indented_string("echo '${HOME}");
+
+        assert_eq!(escaped, concat!("echo ", r"''\'", r"''\$", "{HOME}"));
     }
 
     #[test]
@@ -230,7 +246,7 @@ devShell:
 
         let binding = render_shared_shell_hook_let_binding(&config);
 
-        assert!(binding.contains("echo ''${HOME}"));
+        assert!(binding.contains(concat!("echo ", r"''\$", "{HOME}")));
         assert!(!binding.contains("echo ${HOME}"));
     }
 
@@ -249,6 +265,24 @@ devShell:
 
         let binding = render_shared_shell_hook_let_binding(&config);
 
-        assert!(binding.contains("echo '''"));
+        assert!(binding.contains(concat!("echo ", r"''\'", r"''\'")));
+    }
+
+    #[test]
+    fn let_binding_escapes_odd_quote_run_before_dollar_brace() {
+        let config = config_from_yaml(
+            r#"
+devShell:
+  package:
+    stable:
+      - name: bash
+  shellHook:
+    - "echo '${HOME}"
+"#,
+        );
+
+        let binding = render_shared_shell_hook_let_binding(&config);
+
+        assert!(binding.contains(concat!("echo ", r"''\'", r"''\$", "{HOME}")));
     }
 }
