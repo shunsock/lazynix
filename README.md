@@ -391,6 +391,11 @@ Workflow:
    `flake.nix`, skipping the resolver call — the `flake.nix` **is**
    the cache. `lazynix.yaml` is never touched.
 
+   A loose `version` such as `"3.11.x"` or `"18.x"` also works:
+   `nix-versions` resolves it to a concrete version (e.g. `3.11.9`),
+   and that concrete version — not the loose string you wrote — is
+   what's sent to the Devbox resolve API and embedded in `flake.nix`.
+
 #### ⚠️ Avoid declaring the same package more than once
 
 `buildInputs` ordering — not which section you wrote it in — decides
