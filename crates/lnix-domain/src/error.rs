@@ -145,6 +145,9 @@ pub enum Diagnostic {
     /// A shellAlias entry escapes the project workspace and will not be
     /// mounted inside an isolated Docker container.
     DockerUnmountedShellAliasPath(String),
+    /// `docker.ports` is configured but `docker.network` is a mode in
+    /// which Docker discards port publishing (`none` or `host`).
+    DockerPortsDiscardedByNetworkMode { network: String, ports: Vec<String> },
 }
 
 impl std::fmt::Display for Diagnostic {
@@ -158,6 +161,11 @@ impl std::fmt::Display for Diagnostic {
             Diagnostic::DockerUnmountedShellAliasPath(path) => write!(
                 f,
                 "Shell alias path '{path}' points outside the project workspace and will not be mounted inside the Docker container"
+            ),
+            Diagnostic::DockerPortsDiscardedByNetworkMode { network, ports } => write!(
+                f,
+                "docker.ports ({}) has no effect because docker.network is '{network}'; Docker discards published ports in this mode",
+                ports.join(", ")
             ),
         }
     }

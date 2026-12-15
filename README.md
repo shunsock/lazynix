@@ -546,6 +546,10 @@ lnix develop --nix             # override `runtime: docker` back to native Nix
 >   build-time `setupHook`s (e.g. automatic `PKG_CONFIG_PATH` or
 >   `python3Packages.*` `PYTHONPATH` population); export such variables
 >   explicitly via `devShell.env.envvar` or `shellHook` when needed.
+> - **`ports` with `network: none` or `host`:** Docker discards published
+>   ports in these modes (`none` has no network; `host` shares the host's
+>   network stack, so ports are reachable without mapping). LazyNix prints a
+>   warning when `docker.ports` is set together with either mode.
 
 ## Design Philosophy
 

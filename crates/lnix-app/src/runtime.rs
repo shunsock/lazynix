@@ -1,15 +1,22 @@
 //! Shared Docker runtime diagnostics and image-preparation helpers for use-cases.
 
-use lnix_domain::{DevShellDefinition, DockerImageReference, diagnose_docker_unmounted_host_paths};
+use lnix_domain::{
+    DevShellDefinition, DockerImageReference, diagnose_docker_discarded_port_mappings,
+    diagnose_docker_unmounted_host_paths,
+};
 
 use crate::deps::Deps;
 use crate::error::ApplicationError;
 use crate::event::UseCaseEvent;
 
 /// Emits non-fatal diagnostics for host-bound `dotenv` / `shellAlias`
-/// paths whenever the effective execution runtime is Docker.
+/// paths and discarded `docker.ports` whenever the effective execution
+/// runtime is Docker.
 pub(crate) fn emit_docker_runtime_diagnostics(deps: &Deps, config: &DevShellDefinition) {
-    for diagnostic in diagnose_docker_unmounted_host_paths(config) {
+    let diagnostics = diagnose_docker_unmounted_host_paths(config)
+        .into_iter()
+        .chain(diagnose_docker_discarded_port_mappings(config));
+    for diagnostic in diagnostics {
         deps.reporter
             .report(&UseCaseEvent::ConfigDiagnostic(diagnostic.to_string()));
     }

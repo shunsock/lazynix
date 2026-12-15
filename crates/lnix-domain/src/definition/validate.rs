@@ -123,6 +123,28 @@ pub fn diagnose_docker_unmounted_host_paths(config: &DevShellDefinition) -> Vec<
     diagnostics
 }
 
+/// Finds `docker.ports` entries that Docker will silently discard
+/// because `docker.network` is `none` or `host`.
+///
+/// Returns at most one diagnostic listing every configured mapping, so
+/// the warning reads as a single misconfiguration rather than N.
+pub fn diagnose_docker_discarded_port_mappings(config: &DevShellDefinition) -> Vec<Diagnostic> {
+    let Some(docker) = &config.dev_shell.docker else {
+        return Vec::new();
+    };
+    if docker.ports.is_empty() || !docker.network.discards_published_ports() {
+        return Vec::new();
+    }
+    vec![Diagnostic::DockerPortsDiscardedByNetworkMode {
+        network: docker.network.as_str().to_string(),
+        ports: docker
+            .ports
+            .iter()
+            .map(|port| port.as_str().to_string())
+            .collect(),
+    }]
+}
+
 fn path_escapes_project_workspace(path: &str) -> bool {
     if path.is_empty() {
         return false;
@@ -458,6 +480,38 @@ devShell:
                 Diagnostic::DockerUnmountedShellAliasPath("/etc/aliases.sh".to_string()),
             ]
         );
+    }
+
+    fn docker_yaml(network: &str, ports: &str) -> DevShellDefinition {
+        parse(&format!(
+            "devShell:\n  runtime: docker\n  docker:\n    network: {network}\n    ports: {ports}\n  package:\n    stable:\n      - name: bash\n"
+        ))
+    }
+
+    #[test]
+    fn warns_when_ports_are_discarded_by_none_or_host_network() {
+        for network in ["none", "host"] {
+            let config = docker_yaml(network, r#"["8080:8080", "127.0.0.1:9000:9000"]"#);
+
+            assert_eq!(
+                diagnose_docker_discarded_port_mappings(&config),
+                vec![Diagnostic::DockerPortsDiscardedByNetworkMode {
+                    network: network.to_string(),
+                    ports: vec!["8080:8080".to_string(), "127.0.0.1:9000:9000".to_string()],
+                }]
+            );
+        }
+    }
+
+    #[test]
+    fn does_not_warn_when_ports_can_be_published_or_are_absent() {
+        let bridge_with_ports = docker_yaml("bridge", r#"["8080:8080"]"#);
+        let none_without_ports = docker_yaml("none", "[]");
+        let no_docker_section = parse("devShell: {package: {stable: [{name: bash}]}}");
+
+        assert!(diagnose_docker_discarded_port_mappings(&bridge_with_ports).is_empty());
+        assert!(diagnose_docker_discarded_port_mappings(&none_without_ports).is_empty());
+        assert!(diagnose_docker_discarded_port_mappings(&no_docker_section).is_empty());
     }
 
     #[test]

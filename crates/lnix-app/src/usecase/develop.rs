@@ -210,6 +210,38 @@ mod tests {
     }
 
     #[test]
+    fn docker_runtime_warns_when_ports_are_discarded_by_network_none() {
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  runtime: docker\n  docker:\n    network: none\n    ports:\n      - \"8080:8080\"\n  package:\n    stable:\n      - name: bash\n",
+        ));
+
+        let code = develop(&m.deps(), false, None).unwrap();
+
+        assert_eq!(code, 0);
+        assert!(m.reporter.events().iter().any(|e| matches!(
+            e,
+            UseCaseEvent::ConfigDiagnostic(msg)
+                if msg.contains("8080:8080") && msg.contains("'none'")
+        )));
+    }
+
+    #[test]
+    fn nix_runtime_does_not_warn_about_discarded_docker_ports() {
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  docker:\n    network: none\n    ports:\n      - \"8080:8080\"\n  package:\n    stable:\n      - name: bash\n",
+        ));
+
+        develop(&m.deps(), false, None).unwrap();
+
+        assert!(
+            !m.reporter
+                .events()
+                .iter()
+                .any(|e| matches!(e, UseCaseEvent::ConfigDiagnostic(_)))
+        );
+    }
+
+    #[test]
     fn cli_nix_override_switches_docker_config_back_to_native_nix_without_docker_warnings() {
         let m = Mocks::with_config(config_from_yaml(
             "devShell:\n  runtime: docker\n  package:\n    stable:\n      - name: bash\n  shellAlias:\n    - ~/.bash_aliases\n",

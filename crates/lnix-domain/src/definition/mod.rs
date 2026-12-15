@@ -21,4 +21,6 @@ pub use env::{DotenvEntry, Env, EnvVar};
 pub use package::{Package, PackageEntry, PinnedPackageEntry};
 pub use settings::Settings;
 pub use task::TaskDef;
-pub use validate::{diagnose_docker_unmounted_host_paths, validate_config};
+pub use validate::{
+    diagnose_docker_discarded_port_mappings, diagnose_docker_unmounted_host_paths, validate_config,
+};
