@@ -97,9 +97,35 @@ fi"#,
 /// (`shellHook`) and the Docker image's init script.
 pub(super) const SHARED_SHELL_HOOK_SCRIPT_BINDING: &str = "lazynixShellHookScript";
 
+/// Escapes `body` so it survives verbatim inside a Nix indented string
+/// (`'' ... ''`): every `'` could otherwise close the string early
+/// (e.g. a hook line doing `echo ''`), and every `${` could otherwise
+/// trigger Nix antiquotation (e.g. `${HOME}` raising "undefined
+/// variable HOME") instead of staying a shell parameter expansion. A
+/// bare `$` (as in `$PWD`, `$(cmd)`, `$((expr))`) is never special in
+/// Nix and is left untouched, keeping generated scripts readable.
+///
+/// CONSTRAINT: `'` must be escaped one character at a time via Nix's
+/// per-character form `''\'`, never by pairing up runs of `''` into
+/// `'''`.
+/// REASON: pairing is ambiguous whenever an odd number of quotes
+/// immediately precedes `${`; confirmed broken via `nix eval`.
+fn escape_for_nix_indented_string(body: &str) -> String {
+    let mut escaped = String::with_capacity(body.len());
+    let mut chars = body.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\'' => escaped.push_str(r"''\'"),
+            '$' if chars.peek() == Some(&'{') => escaped.push_str(r"''\$"),
+            other => escaped.push(other),
+        }
+    }
+    escaped
+}
+
 /// Renders the `let` binding `lazynixShellHookScript = '' ... '';`.
 pub(super) fn render_shared_shell_hook_let_binding(config: &DevShellDefinition) -> String {
-    let body = compose_shell_hook(config);
+    let body = escape_for_nix_indented_string(&compose_shell_hook(config));
     format!("        {SHARED_SHELL_HOOK_SCRIPT_BINDING} = ''\n{body}\n        '';")
 }
 
@@ -191,6 +217,91 @@ devShell:
 
         assert!(hook.contains("if [ \"$LAZYNIX_TEST_MODE\" = \"1\" ]"));
         assert!(hook.contains("pytest"));
+    }
+
+    #[test]
+    fn escapes_each_single_quote_independently() {
+        let escaped = escape_for_nix_indented_string("echo ''");
+
+        assert_eq!(escaped, concat!("echo ", r"''\'", r"''\'"));
+    }
+
+    #[test]
+    fn escapes_dollar_brace_to_prevent_antiquotation() {
+        let escaped = escape_for_nix_indented_string("echo ${HOME}");
+
+        assert_eq!(escaped, concat!("echo ", r"''\$", "{HOME}"));
+    }
+
+    #[test]
+    fn leaves_bare_dollar_sign_untouched() {
+        let escaped = escape_for_nix_indented_string("echo $PWD $(pwd) $((1 + 1))");
+
+        assert_eq!(escaped, "echo $PWD $(pwd) $((1 + 1))");
+    }
+
+    #[test]
+    fn escapes_an_odd_number_of_quotes_before_a_dollar_sign() {
+        // SEE: pairing `''` into `'''` cannot represent an odd quote
+        // run before `$`; confirmed broken via `nix eval` otherwise.
+        let escaped = escape_for_nix_indented_string("echo '${HOME}");
+
+        assert_eq!(escaped, concat!("echo ", r"''\'", r"''\$", "{HOME}"));
+    }
+
+    #[test]
+    fn let_binding_escapes_user_hook_referencing_home() {
+        let config = config_from_yaml(
+            r#"
+devShell:
+  package:
+    stable:
+      - name: bash
+  shellHook:
+    - "echo ${HOME}"
+"#,
+        );
+
+        let binding = render_shared_shell_hook_let_binding(&config);
+
+        assert!(binding.contains(concat!("echo ", r"''\$", "{HOME}")));
+        assert!(!binding.contains("echo ${HOME}"));
+    }
+
+    #[test]
+    fn let_binding_escapes_user_hook_ending_indented_string_early() {
+        let config = config_from_yaml(
+            r#"
+devShell:
+  package:
+    stable:
+      - name: bash
+  shellHook:
+    - "echo ''"
+"#,
+        );
+
+        let binding = render_shared_shell_hook_let_binding(&config);
+
+        assert!(binding.contains(concat!("echo ", r"''\'", r"''\'")));
+    }
+
+    #[test]
+    fn let_binding_escapes_odd_quote_run_before_dollar_brace() {
+        let config = config_from_yaml(
+            r#"
+devShell:
+  package:
+    stable:
+      - name: bash
+  shellHook:
+    - "echo '${HOME}"
+"#,
+        );
+
+        let binding = render_shared_shell_hook_let_binding(&config);
+
+        assert!(binding.contains(concat!("echo ", r"''\'", r"''\$", "{HOME}")));
     }
 
     #[test]

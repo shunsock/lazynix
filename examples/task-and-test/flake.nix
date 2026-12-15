@@ -23,7 +23,7 @@
           config.allowUnfree = true;
         };
         lazynixShellHookScript = ''
-            echo 'Try: lnix task fmt / lnix task review <expr> / lnix test'
+            echo ''\'Try: lnix task fmt / lnix task review <expr> / lnix test''\'
 
 if [ "$LAZYNIX_TEST_MODE" = "1" ]; then
 TESTS_FAILED=0
