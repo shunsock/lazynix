@@ -48,8 +48,50 @@ pub fn validate_config(config: &DevShellDefinition) -> Result<Vec<Diagnostic>, V
     if has_no_packages {
         diagnostics.push(Diagnostic::NoPackages);
     }
+    diagnostics.extend(diagnose_duplicate_package_names(package));
 
     Ok(diagnostics)
+}
+
+/// Finds package names declared more than once across `stable`,
+/// `unstable`, and `pinned` (including twice within `pinned` under
+/// different versions).
+///
+/// `buildInputs` ordering, not declaration intent, decides which
+/// entry wins on `PATH` (see `render_build_inputs`), so a pinned
+/// version can be silently shadowed by a channel package of the same
+/// name. This only warns rather than rejecting the config, since
+/// rejecting would be a breaking change for existing setups.
+///
+/// Grouped through a `BTreeMap` keyed by name so the returned
+/// diagnostics are in a deterministic (alphabetical) order.
+fn diagnose_duplicate_package_names(package: &crate::Package) -> Vec<Diagnostic> {
+    let mut by_name: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+
+    for entry in &package.stable {
+        by_name
+            .entry(entry.name.to_string())
+            .or_default()
+            .push("stable".to_string());
+    }
+    for entry in &package.unstable {
+        by_name
+            .entry(entry.name.to_string())
+            .or_default()
+            .push("unstable".to_string());
+    }
+    for entry in &package.pinned {
+        by_name
+            .entry(entry.name.to_string())
+            .or_default()
+            .push(format!("pinned@{}", entry.version));
+    }
+
+    by_name
+        .into_iter()
+        .filter(|(_, occurrences)| occurrences.len() > 1)
+        .map(|(name, occurrences)| Diagnostic::DuplicatePackageName { name, occurrences })
+        .collect()
 }
 
 /// Finds `env.dotenv` and `shellAlias` entries that escape the project
@@ -289,9 +331,64 @@ mod tests {
             "11.0.100-preview.7.26381.103",
         )]));
         assert_valid(&parse_pinned(&[("go", "1.21.13"), ("python", "3.12.0")]));
-        // NOTE: "go-1-1" prefixes "go-1-10", but the next byte is
-        // '0', not '.'/'-', so this is not a collision.
-        assert_valid(&parse_pinned(&[("go", "1.1"), ("go", "1.10")]));
+    }
+
+    #[test]
+    fn warns_on_two_pinned_versions_of_the_same_package() {
+        // NOTE: not a name-encoding collision, but still a duplicate
+        // pin that should warn.
+        let config = parse_pinned(&[("go", "1.1"), ("go", "1.10")]);
+
+        assert_eq!(
+            validate_config(&config).unwrap(),
+            vec![Diagnostic::DuplicatePackageName {
+                name: "go".to_string(),
+                occurrences: vec!["pinned@1.1".to_string(), "pinned@1.10".to_string()],
+            }]
+        );
+    }
+
+    #[test]
+    fn warns_when_a_pinned_package_shadows_a_stable_one() {
+        let yaml = r#"
+devShell:
+  package:
+    stable:
+      - name: go
+    pinned:
+      - name: go
+        version: "1.21.13"
+"#;
+        let config = parse(yaml);
+
+        assert_eq!(
+            validate_config(&config).unwrap(),
+            vec![Diagnostic::DuplicatePackageName {
+                name: "go".to_string(),
+                occurrences: vec!["stable".to_string(), "pinned@1.21.13".to_string()],
+            }]
+        );
+    }
+
+    #[test]
+    fn warns_when_the_same_name_is_declared_stable_and_unstable() {
+        let yaml = r#"
+devShell:
+  package:
+    stable:
+      - name: ripgrep
+    unstable:
+      - name: ripgrep
+"#;
+        let config = parse(yaml);
+
+        assert_eq!(
+            validate_config(&config).unwrap(),
+            vec![Diagnostic::DuplicatePackageName {
+                name: "ripgrep".to_string(),
+                occurrences: vec!["stable".to_string(), "unstable".to_string()],
+            }]
+        );
     }
 
     #[test]
