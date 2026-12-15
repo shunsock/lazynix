@@ -131,6 +131,7 @@ if [ -w "$lazynix_alias_bin_dir" ]; then
         [ -f "$lazynix_alias_file" ] || continue
         while IFS= read -r lazynix_alias_def; do
             [ -z "$lazynix_alias_def" ] && continue
+            lazynix_alias_def=${lazynix_alias_def#"${lazynix_alias_def%%[![:space:]]*}"}
             lazynix_alias_name=${lazynix_alias_def#alias }
             lazynix_alias_name=${lazynix_alias_name%%=*}
             case "$lazynix_alias_name" in
@@ -739,6 +740,18 @@ devShell:
 
         assert!(run.succeeded);
         assert_eq!(run.stdout, "hello from myalias arg1 arg2\n");
+    }
+
+    #[test]
+    fn wraps_indented_alias_lines() {
+        let run = run_hook_in_bash(
+            "indented",
+            "if true; then\n  alias indented='echo indented ok'\nfi\n\talias tabbed='echo tabbed ok'\n",
+            "indented && tabbed",
+        );
+
+        assert!(run.succeeded);
+        assert_eq!(run.stdout, "indented ok\ntabbed ok\n");
     }
 
     #[test]
