@@ -147,6 +147,12 @@ fn parse_loaded_docker_image_reference(output_text: &str) -> Option<DockerImageR
 
 /// Categorizes a failed `nix build .#docker` invocation, distinguishing
 /// missing Darwin Linux builders from general build errors.
+///
+/// NOTE: Nix >= 2.24 replaced the old "a 'X-linux' ... is required to
+/// build ..., but I am a 'Y-darwin'" wording with a structured
+/// "Cannot build ... Reason: platform mismatch / Required system: 'X-linux' /
+/// Current system: 'Y-darwin'" block (one per unbuildable derivation).
+/// Both wordings are matched so this stays accurate across Nix versions.
 pub fn classify_docker_image_build_failure(
     exit_code: Option<i32>,
     stderr: &str,
@@ -155,7 +161,10 @@ pub fn classify_docker_image_build_failure(
     let requires_linux_builder = (trimmed.contains("is required to build")
         && trimmed.contains("-linux"))
         || (trimmed.contains("Failed to find a machine for remote build")
-            && trimmed.contains("linux"));
+            && trimmed.contains("linux"))
+        || (trimmed.contains("platform mismatch")
+            && trimmed.contains("Required system")
+            && trimmed.contains("-linux"));
 
     if requires_linux_builder {
         return DockerExecutionError::LinuxBuilderRequiredForDarwin(trimmed.to_string());
@@ -273,9 +282,8 @@ pub fn build_docker_run_arguments(
             args.extend(command_args.iter().cloned());
         }
         DockerContainerCommandMode::TestSuite => {
-            // NOTE: The entrypoint sources the init script (shellHook) only
-            // when it receives arguments, so a no-op command triggers the
-            // `LAZYNIX_TEST_MODE` test runner without opening a shell.
+            // NOTE: shellHook runs only when args are given;
+            // no-op triggers LAZYNIX_TEST_MODE, no shell.
             args.push("true".to_string());
         }
         DockerContainerCommandMode::SequentialTask(task_commands) => {
@@ -358,6 +366,20 @@ mod tests {
     #[test]
     fn classifies_missing_darwin_linux_builder_distinctly() {
         let stderr = "error: a 'aarch64-linux' with features {} is required to build '/nix/store/abc.drv', but I am a 'aarch64-darwin'";
+
+        let err = classify_docker_image_build_failure(Some(1), stderr);
+
+        assert!(matches!(
+            err,
+            DockerExecutionError::LinuxBuilderRequiredForDarwin(_)
+        ));
+    }
+
+    #[test]
+    fn classifies_modern_nix_platform_mismatch_error_as_missing_linux_builder() {
+        // NOTE: Nix >= 2.24 wording (seen on Nix 2.34), replacing the
+        // older "is required to build ..., but I am a ..." phrasing.
+        let stderr = "error: Cannot build '/nix/store/abc-group.drv'.\n       Reason: platform mismatch\n       Required system: 'x86_64-linux'\n       Current system: 'aarch64-darwin'\n";
 
         let err = classify_docker_image_build_failure(Some(1), stderr);
 
