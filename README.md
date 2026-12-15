@@ -365,6 +365,9 @@ devShell:
 Relative paths are resolved against `$PWD`; `~` is expanded to the
 user's home directory; absolute paths are used as-is.
 
+Only lines matching `alias NAME=...` are loaded (indentation is
+allowed); shell functions and any other code in the file are ignored.
+
 ### 🧩 Tasks and Tests
 
 Two related sections describe reusable commands that run inside the
