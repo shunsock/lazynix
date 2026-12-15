@@ -33,8 +33,8 @@ echo "Running tests..."
 echo "================="
 
 for test_cmd in \
-        "uv run ruff check ." \
-        "uv run pytest -q"
+        ''\'uv run ruff check .''\' \
+        ''\'uv run pytest -q''\'
 do
     echo ""
     echo "Running: $test_cmd"
