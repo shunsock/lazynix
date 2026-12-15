@@ -620,6 +620,13 @@ mod tests {
                 flake_path: "flake.nix".to_string(),
             },
             UseCaseEvent::SearchResults("vim 9.0".to_string()),
+            UseCaseEvent::ValidationReport {
+                result: lnix_domain::ValidationResult {
+                    valid_packages: vec!["vim".to_string()],
+                    errors: Vec::new(),
+                },
+                verbose: false,
+            },
             UseCaseEvent::FlakeCheckUpToDate,
             UseCaseEvent::FlakeCheckOutOfDate {
                 diff: String::new(),
