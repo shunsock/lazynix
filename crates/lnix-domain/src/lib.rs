@@ -46,7 +46,7 @@ pub use service::lint::{
     PackageValidationError, ValidationResult, classify_nix_eval_error, format_validation_result,
     format_validation_result_verbose,
 };
-pub use service::task::{TaskSummary, interpolate_command, list_tasks};
+pub use service::task::{TaskSummary, cli_args_would_be_dropped, interpolate_command, list_tasks};
 pub use values::{
     CommitSha, DockerImageReference, DockerNetworkMode, DockerPortMapping, DockerTargetArch,
     DockerTargetOs, DockerWorkdirPath, EnvVarName, PackageName, PackageVersion, RegistryUrl,

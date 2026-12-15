@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 
 use lnix_domain::{
-    DevShellRuntime, DevShellRuntimeOverride, TaskDef, TaskName, interpolate_command, list_tasks,
-    resolve_effective_dev_shell_runtime, validate_config,
+    DevShellRuntime, DevShellRuntimeOverride, TaskDef, TaskName, cli_args_would_be_dropped,
+    interpolate_command, list_tasks, resolve_effective_dev_shell_runtime, validate_config,
 };
 
 use crate::deps::Deps;
@@ -86,6 +86,12 @@ fn run_named_task(
             name: task_name.to_string(),
             available: available_tasks_summary(tasks),
         })?;
+
+    if cli_args_would_be_dropped(&task_def.commands, args) {
+        d.reporter.report(&UseCaseEvent::ConfigDiagnostic(format!(
+            "task '{task_name}' has no {{{{.CLI_ARGS}}}} placeholder; the arguments you passed will be ignored"
+        )));
+    }
 
     let commands = interpolate_command(&task_def.commands, args);
     let task_description = task_def.description.clone();
@@ -170,6 +176,50 @@ mod tests {
         assert_eq!(
             m.docker_container_runner.executed_task_commands().unwrap(),
             vec!["echo hi 'docker'".to_string()]
+        );
+    }
+
+    #[test]
+    fn warns_when_args_are_passed_to_a_task_without_the_placeholder() {
+        let config = "devShell:\n  package:\n    stable:\n      - name: bash\n  task:\n    build:\n      commands:\n        - cargo build\n";
+        let m = Mocks::with_config(config_from_yaml(config));
+
+        let code = task(&m.deps(), Some("build"), &["--release".to_string()], None).unwrap();
+
+        assert_eq!(code, 0);
+        assert!(m.reporter.events().iter().any(|e| matches!(
+            e,
+            UseCaseEvent::ConfigDiagnostic(msg)
+                if msg.contains("build") && msg.contains("{{.CLI_ARGS}}")
+        )));
+    }
+
+    #[test]
+    fn does_not_warn_when_the_task_has_the_placeholder() {
+        let m = Mocks::with_config(config_from_yaml(TASK_CONFIG));
+
+        task(&m.deps(), Some("greet"), &["world".to_string()], None).unwrap();
+
+        assert!(
+            !m.reporter
+                .events()
+                .iter()
+                .any(|e| matches!(e, UseCaseEvent::ConfigDiagnostic(_)))
+        );
+    }
+
+    #[test]
+    fn does_not_warn_when_no_args_are_passed() {
+        let config = "devShell:\n  package:\n    stable:\n      - name: bash\n  task:\n    build:\n      commands:\n        - cargo build\n";
+        let m = Mocks::with_config(config_from_yaml(config));
+
+        task(&m.deps(), Some("build"), &[], None).unwrap();
+
+        assert!(
+            !m.reporter
+                .events()
+                .iter()
+                .any(|e| matches!(e, UseCaseEvent::ConfigDiagnostic(_)))
         );
     }
 
