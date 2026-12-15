@@ -175,6 +175,48 @@ LazyNix will automatically:
 3. 🔒 Update `flake.lock` with pinned dependencies (with `--update`)
 4. 🚀 Enter the Nix development shell with all specified packages
 
+### 🐚 Using zsh/fish, or direnv
+
+`lnix develop` always drops you into `bash`. This is a `nix develop` limitation,
+not a LazyNix one: `nix develop` runs the generated `shellHook` through `bash`
+regardless of your `$SHELL`, so there is no `lazynix.yaml` setting that changes
+it.
+
+If you use `zsh` or `fish` as your interactive shell, run your shell through
+`lnix run` instead of `lnix develop`. `lnix run` still regenerates `flake.nix`
+and runs the same `shellHook` (dotenv files, `envvar`, your own `shellHook`
+lines) before handing control to the command you give it, so exported
+variables are identical — only the shell that stays open differs:
+
+```bash
+lnix run -- zsh
+lnix run -- fish
+```
+
+Add `--no-regen` to skip regenerating `flake.nix` when you already know it is
+up to date (e.g. a tight edit/reload loop).
+
+`shellAlias` is the one exception: it is wired up with bash's `alias`
+builtin, which is local to the bash process running the hook and is not
+inherited by the `zsh`/`fish` process `lnix run` hands off to. Define the
+same aliases in your shell's own startup file (`.zshrc`, `config.fish`) if
+you want them there too.
+
+If you use [direnv](https://direnv.net/), a LazyNix project is a regular Nix
+flake and needs no LazyNix-specific setup. Generate `flake.nix` once, then
+point direnv at it:
+
+```bash
+lnix generate
+echo 'use flake' > .envrc
+direnv allow
+```
+
+Once allowed, `cd`-ing into the project loads `envvar`, `dotenv`, and
+`shellHook` the same way `lnix develop` does, straight into your own shell —
+re-run `lnix generate` (or `lnix update`) after editing `lazynix.yaml` so
+direnv picks up the regenerated flake.
+
 ### 📝 Generate `flake.nix` Only
 
 Regenerate `flake.nix` from `lazynix.yaml` without entering a shell or running any commands:
