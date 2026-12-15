@@ -445,8 +445,9 @@ Two related sections describe reusable commands that run inside the
 dev shell:
 
 - `devShell.test` — a flat list of shell commands. `lnix test` runs
-  them in order and stops on the first failure. Use this for smoke
-  tests you want to run without remembering a task name.
+  every command in order, tallies how many passed and failed, and
+  exits with a non-zero status code if any command failed. Use this
+  for smoke tests you want to run without remembering a task name.
 - `devShell.task` — a named map of workflows, each with an optional
   `description` and a list of `commands`. Run a task with
   `lnix task <name>`. Any trailing arguments are substituted into the
