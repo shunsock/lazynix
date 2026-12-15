@@ -302,6 +302,16 @@ impl FakeDockerContainerRunner {
 #[derive(Default)]
 pub(crate) struct StubEvaluator {
     failing: Vec<String>,
+    /// Packages that simulate an unfree-license denial unless
+    /// `allow_unfree` is passed as `true`.
+    unfree: Vec<String>,
+    allow_unfree_calls: RefCell<Vec<bool>>,
+}
+
+impl StubEvaluator {
+    pub(crate) fn allow_unfree_calls(&self) -> Vec<bool> {
+        self.allow_unfree_calls.borrow().clone()
+    }
 }
 
 impl NixEvaluator for StubEvaluator {
@@ -309,12 +319,23 @@ impl NixEvaluator for StubEvaluator {
         &self,
         package: &PackageName,
         _arch: Option<&str>,
+        allow_unfree: bool,
     ) -> Result<EvalOutcome, NixError> {
+        self.allow_unfree_calls.borrow_mut().push(allow_unfree);
         if self.failing.iter().any(|name| name == package.as_str()) {
             return Ok(EvalOutcome {
                 success: false,
                 stderr: format!(
                     "error: attribute '{}' does not provide attribute 'outPath'",
+                    package
+                ),
+            });
+        }
+        if !allow_unfree && self.unfree.iter().any(|name| name == package.as_str()) {
+            return Ok(EvalOutcome {
+                success: false,
+                stderr: format!(
+                    "error: Refusing to evaluate package '{}' since it has an unfree license",
                     package
                 ),
             });
@@ -497,6 +518,11 @@ impl Mocks {
 
     pub(crate) fn with_failing_packages(mut self, names: &[&str]) -> Self {
         self.nix_eval.failing = names.iter().map(|name| name.to_string()).collect();
+        self
+    }
+
+    pub(crate) fn with_unfree_packages(mut self, names: &[&str]) -> Self {
+        self.nix_eval.unfree = names.iter().map(|name| name.to_string()).collect();
         self
     }
 

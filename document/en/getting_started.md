@@ -275,6 +275,8 @@ lnix lint
 
 This checks each package using `nix eval` and reports any that cannot be found. It catches typos and non-existent package names before they cause a confusing error at build time.
 
+`lint` also enforces `devShell.allowUnfree`: if it is `false` and a declared package (e.g. `terraform`, `vscode`) has an unfree license, `lint` reports it as a `UNFREE_LICENSE_DENIED` error instead of passing, matching the failure `lnix develop` would hit.
+
 ## Pinning Package Versions
 
 Sometimes the `stable` or `unstable` channel does not give you the exact version you need. For example, your team may want to standardize on Go 1.21.13 to match a production CI image, even after nixpkgs stable has moved on to a newer release. The `pinned` field solves this by fixing an individual package to a specific version, independent of the channels.

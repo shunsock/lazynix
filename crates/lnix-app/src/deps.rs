@@ -62,7 +62,7 @@ mod tests {
         let exit_code = deps.nix.develop_command(&["true".to_string()]).unwrap();
         let outcome = deps
             .nix_eval
-            .eval_package(&"bash".parse().unwrap(), None)
+            .eval_package(&"bash".parse().unwrap(), None, true)
             .unwrap();
         let resolved = deps
             .resolver

@@ -20,12 +20,18 @@ pub struct EvalOutcome {
 /// Taking [`PackageName`] (not `&str`) carries the shell-injection
 /// guard of the value object across the process boundary.
 pub trait NixEvaluator {
-    /// Evaluates `nixpkgs#<package>`, optionally against an explicit
-    /// target architecture (e.g. `aarch64-darwin`).
+    /// Evaluates `nixpkgs#<package>.outPath`, optionally against an
+    /// explicit target architecture (e.g. `aarch64-darwin`).
+    ///
+    /// `allow_unfree` mirrors `devShell.allowUnfree` from
+    /// `lazynix.yaml`, so a package denied by that policy fails lint
+    /// the same way it would fail `nix develop`, and a package allowed
+    /// by it does not.
     fn eval_package(
         &self,
         package: &PackageName,
         arch: Option<&str>,
+        allow_unfree: bool,
     ) -> Result<EvalOutcome, NixError>;
 
     /// Evaluates many packages; outcomes are index-aligned with the
@@ -35,10 +41,11 @@ pub trait NixEvaluator {
         &self,
         packages: &[PackageName],
         arch: Option<&str>,
+        allow_unfree: bool,
     ) -> Result<Vec<EvalOutcome>, NixError> {
         packages
             .iter()
-            .map(|package| self.eval_package(package, arch))
+            .map(|package| self.eval_package(package, arch, allow_unfree))
             .collect()
     }
 }
