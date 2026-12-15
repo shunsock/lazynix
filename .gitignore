@@ -35,5 +35,8 @@ lazynix-settings.yaml
 crates/lnix/flake.nix
 crates/lnix/lazynix.yaml
 
+# LazyNix generated alias wrappers (created by devShell.shellAlias)
+.lazynix/
+
 # Planning notes (not part of the codebase)
 refactor.md

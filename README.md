@@ -196,11 +196,11 @@ lnix run -- fish
 Add `--no-regen` to skip regenerating `flake.nix` when you already know it is
 up to date (e.g. a tight edit/reload loop).
 
-`shellAlias` is the one exception: it is wired up with bash's `alias`
-builtin, which is local to the bash process running the hook and is not
-inherited by the `zsh`/`fish` process `lnix run` hands off to. Define the
-same aliases in your shell's own startup file (`.zshrc`, `config.fish`) if
-you want them there too.
+`shellAlias` works here too. Besides loading each alias into bash, LazyNix
+writes it as an executable wrapper under `.lazynix/aliases/bin` and prepends
+that directory to `$PATH`. `zsh` and `fish` do not inherit bash's alias table,
+but they do inherit `$PATH`, so your aliases run as ordinary commands. See
+[Shell Aliases](#-shell-aliases) for details and limitations.
 
 If you use [direnv](https://direnv.net/), a LazyNix project is a regular Nix
 flake and needs no LazyNix-specific setup. Generate `flake.nix` once, then
@@ -216,6 +216,9 @@ Once allowed, `cd`-ing into the project loads `envvar`, `dotenv`, and
 `shellHook` the same way `lnix develop` does, straight into your own shell —
 re-run `lnix generate` (or `lnix update`) after editing `lazynix.yaml` so
 direnv picks up the regenerated flake.
+
+direnv carries over the `$PATH` change made by the `shellHook`, but not the
+bash alias definitions themselves.
 
 ### 📝 Generate `flake.nix` Only
 
@@ -441,6 +444,48 @@ user's home directory; absolute paths are used as-is.
 
 Only lines matching `alias NAME=...` are loaded (indentation is
 allowed); shell functions and any other code in the file are ignored.
+
+In interactive bash, aliases are loaded with `eval` as before. In addition,
+each loaded alias is written as an executable wrapper script at
+`$PWD/.lazynix/aliases/bin/<alias name>`, and that directory is prepended to
+`$PATH`. Aliases therefore also work where bash would not expand them:
+
+```bash
+# alias myalias='echo hello from myalias'
+lnix run -- myalias arg1 arg2   # prints: hello from myalias arg1 arg2
+lnix run -- zsh                 # aliases are usable inside zsh / fish too
+```
+
+- `lnix run -- <alias> [args...]`, `lnix task`, and `lnix test` can use aliases.
+- Variables such as `$USER` in an alias value are expanded when the alias
+  runs, not when the wrapper is generated.
+- An alias that shadows its own command (`alias ls='ls --color=auto'`) does
+  not recurse; the wrapper removes only its own directory from `$PATH` before
+  running the real command. Each wrapper uses the absolute path of bash as its
+  shebang, so an alias named `bash` or `sh` does not recurse either.
+- If `.lazynix/aliases/bin` is not writable (e.g. a read-only mount), the
+  wrappers are skipped silently and `$PATH` is left unchanged.
+- Add `.lazynix/` to your project's `.gitignore`, since it is generated in
+  your project root.
+
+Known limitations of the wrappers (interactive bash is unaffected by 1, 2, 4 and 5):
+
+1. An alias that refers to another `shellAlias` alias (e.g. `alias ll='la -la'`
+   with `la` also defined) fails with `la: command not found` via the wrapper.
+   Interactive bash still resolves it as before.
+2. Aliases that use shell builtins (`cd`, `export`, `pushd`, ...) run in a
+   separate process, so they do not change the calling shell's state.
+3. An alias value with an unbalanced quote fails with `unexpected EOF`, both
+   in the wrapper and in native bash alias expansion.
+4. Wrappers are created only for alias names matching
+   `[A-Za-z_][A-Za-z0-9_+-]*` (start with a letter or underscore; letters,
+   digits, `_`, `+` and `-` only). Names such as `.`, `..`, a leading dot, or
+   a leading digit get no wrapper; interactive bash still loads them as before.
+5. If you alias an interpreter LazyNix itself shells out to (`bash` for
+   `lnix test`, `sh` for `lnix task`), that one invocation sees none of your
+   other aliases: the wrapper must drop its whole directory from `$PATH` to
+   avoid recursing into itself, which also hides every other wrapper for
+   that call. Interactive bash is unaffected.
 
 ### 🧩 Tasks and Tests
 
