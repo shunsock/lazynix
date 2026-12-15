@@ -42,7 +42,9 @@ pub fn lint(d: &Deps, verbose: bool, arch: Option<&str>) -> Result<i32, Applicat
         return Ok(0);
     }
 
-    let outcomes = d.nix_eval.eval_packages(&packages, arch)?;
+    let outcomes = d
+        .nix_eval
+        .eval_packages(&packages, arch, config.dev_shell.allow_unfree)?;
 
     let mut valid_packages = Vec::new();
     let mut errors = Vec::new();
@@ -167,6 +169,50 @@ mod tests {
             .expect("expected ValidationReport event");
         assert_eq!(report.valid_packages.len(), 2);
         assert!(report.errors.is_empty());
+    }
+
+    #[test]
+    fn unfree_package_denied_when_allow_unfree_is_false() {
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  allowUnfree: false\n  package:\n    stable:\n      - name: terraform\n",
+        ))
+        .with_unfree_packages(&["terraform"]);
+
+        let code = lint(&m.deps(), false, None).unwrap();
+
+        assert_eq!(code, 1);
+        assert_eq!(m.nix_eval.allow_unfree_calls(), vec![false]);
+        let report = extract_report(&m);
+        assert!(report.errors.iter().any(|err| matches!(
+            err,
+            PackageValidationError::UnfreeLicenseDenied { package } if package == "terraform"
+        )));
+    }
+
+    #[test]
+    fn unfree_package_allowed_when_allow_unfree_is_true() {
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  allowUnfree: true\n  package:\n    stable:\n      - name: terraform\n",
+        ))
+        .with_unfree_packages(&["terraform"]);
+
+        let code = lint(&m.deps(), false, None).unwrap();
+
+        assert_eq!(code, 0);
+        assert_eq!(m.nix_eval.allow_unfree_calls(), vec![true]);
+    }
+
+    #[test]
+    fn allow_unfree_defaults_to_true_when_omitted() {
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  package:\n    stable:\n      - name: terraform\n",
+        ))
+        .with_unfree_packages(&["terraform"]);
+
+        let code = lint(&m.deps(), false, None).unwrap();
+
+        assert_eq!(code, 0);
+        assert_eq!(m.nix_eval.allow_unfree_calls(), vec![true]);
     }
 
     #[test]

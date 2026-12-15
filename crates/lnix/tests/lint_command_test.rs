@@ -35,6 +35,60 @@ fn test_lint_command_invalid_packages() {
 }
 
 #[test]
+fn test_lint_command_unfree_package_denied_by_default_allow_unfree_false() {
+    let temp_dir = setup_test_dir_with_config(
+        "devShell:\n  allowUnfree: false\n  package:\n    stable:\n      - name: terraform\n",
+    );
+
+    lnix_cmd()
+        .arg("-C")
+        .arg(temp_dir.path())
+        .arg("lint")
+        .assert()
+        .failure()
+        .code(1)
+        .stdout(predicate::str::contains("UNFREE_LICENSE_DENIED"))
+        .stdout(predicate::str::contains("terraform"))
+        .stdout(predicate::str::contains("allowUnfree: true"));
+}
+
+#[test]
+fn test_lint_command_unfree_package_allowed_when_allow_unfree_true() {
+    let temp_dir = setup_test_dir_with_config(
+        "devShell:\n  allowUnfree: true\n  package:\n    stable:\n      - name: terraform\n",
+    );
+
+    lnix_cmd()
+        .arg("-C")
+        .arg(temp_dir.path())
+        .arg("lint")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("successfully"));
+}
+
+#[test]
+fn test_lint_command_unsupported_architecture_is_not_misclassified_as_unfree() {
+    let temp_dir =
+        setup_test_dir_with_config("devShell:\n  package:\n    stable:\n      - name: systemd\n");
+
+    lnix_cmd()
+        .arg("-C")
+        .arg(temp_dir.path())
+        .arg("lint")
+        .arg("--arch")
+        .arg("aarch64-darwin")
+        .assert()
+        .failure()
+        .code(1)
+        .stdout(predicate::str::contains(
+            "PACKAGE_DOES_NOT_PROVIDE_TO_SELECTED_ARCHITECTURE",
+        ))
+        .stdout(predicate::str::contains("systemd").and(predicate::str::contains("aarch64-darwin")))
+        .stdout(predicate::str::contains("UNFREE_LICENSE_DENIED").not());
+}
+
+#[test]
 fn test_lint_command_mixed_packages() {
     let temp_dir =
         setup_test_dir_with_config(&config_with_packages(&["hello", "nonexistent-xyz"], &[]));

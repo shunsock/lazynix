@@ -10,7 +10,8 @@ pub(super) fn format_success_message(count: usize) -> String {
 
 /// Renders every non-empty error category into one combined report.
 pub(super) fn format_error_sections(errors: &[PackageValidationError]) -> String {
-    let (not_found, arch_unsupported, version_not_found, unknown) = group_errors(errors);
+    let (not_found, arch_unsupported, unfree_denied, version_not_found, unknown) =
+        group_errors(errors);
 
     let mut output = String::new();
     if !not_found.is_empty() {
@@ -19,6 +20,10 @@ pub(super) fn format_error_sections(errors: &[PackageValidationError]) -> String
     }
     if !arch_unsupported.is_empty() {
         output.push_str(&format_architecture_unsupported(&arch_unsupported));
+        output.push('\n');
+    }
+    if !unfree_denied.is_empty() {
+        output.push_str(&format_unfree_license_denied(&unfree_denied));
         output.push('\n');
     }
     if !version_not_found.is_empty() {
@@ -34,6 +39,7 @@ pub(super) fn format_error_sections(errors: &[PackageValidationError]) -> String
 type ErrorGroups<'a> = (
     Vec<&'a str>,
     Vec<(&'a str, &'a str)>,
+    Vec<&'a str>,
     Vec<(&'a str, &'a str, &'a str)>,
     Vec<(&'a str, &'a str)>,
 );
@@ -42,6 +48,7 @@ type ErrorGroups<'a> = (
 fn group_errors(errors: &[PackageValidationError]) -> ErrorGroups<'_> {
     let mut not_found = Vec::new();
     let mut arch_unsupported = Vec::new();
+    let mut unfree_denied = Vec::new();
     let mut version_not_found = Vec::new();
     let mut unknown = Vec::new();
 
@@ -50,6 +57,9 @@ fn group_errors(errors: &[PackageValidationError]) -> ErrorGroups<'_> {
             PackageValidationError::PackageNotFound { package } => not_found.push(package.as_str()),
             PackageValidationError::ArchitectureUnsupported { package, arch } => {
                 arch_unsupported.push((package.as_str(), arch.as_str()))
+            }
+            PackageValidationError::UnfreeLicenseDenied { package } => {
+                unfree_denied.push(package.as_str())
             }
             PackageValidationError::VersionNotFound {
                 package,
@@ -62,7 +72,13 @@ fn group_errors(errors: &[PackageValidationError]) -> ErrorGroups<'_> {
         }
     }
 
-    (not_found, arch_unsupported, version_not_found, unknown)
+    (
+        not_found,
+        arch_unsupported,
+        unfree_denied,
+        version_not_found,
+        unknown,
+    )
 }
 
 fn format_package_not_found(packages: &[&str]) -> String {
@@ -98,6 +114,20 @@ fn format_architecture_unsupported(packages: &[(&str, &str)]) -> String {
     output
 }
 
+fn format_unfree_license_denied(packages: &[&str]) -> String {
+    let mut output = String::new();
+    output.push_str("LazyNix Linting Error: UNFREE_LICENSE_DENIED\n");
+    output.push_str(
+        "LazyNix could not evaluate the following package(s) because they have an unfree license and devShell.allowUnfree is not true\n\n",
+    );
+    for pkg in packages {
+        output.push_str(&format!("- {}\n", pkg));
+    }
+    output
+        .push_str("\nSet `devShell.allowUnfree: true` in lazynix.yaml to allow unfree packages.\n");
+    output
+}
+
 fn format_version_not_found(entries: &[(&str, &str, &str)]) -> String {
     let mut output = String::new();
     output.push_str("LazyNix Linting Error: VERSION_NOT_FOUND\n");
@@ -126,7 +156,6 @@ mod tests {
 
     #[test]
     fn package_not_found_lists_each_package_and_link() {
-        // Arrange
         let errors = vec![
             PackageValidationError::PackageNotFound {
                 package: "nonexistent1".to_string(),
@@ -136,10 +165,8 @@ mod tests {
             },
         ];
 
-        // Act
         let output = format_error_sections(&errors);
 
-        // Assert
         assert!(output.contains("PACKAGE_NOT_FOUND"));
         assert!(output.contains("nonexistent1"));
         assert!(output.contains("nonexistent2"));
@@ -148,24 +175,33 @@ mod tests {
 
     #[test]
     fn architecture_unsupported_names_package_and_arch() {
-        // Arrange
         let errors = vec![PackageValidationError::ArchitectureUnsupported {
             package: "chromium".to_string(),
             arch: "aarch64-darwin".to_string(),
         }];
 
-        // Act
         let output = format_error_sections(&errors);
 
-        // Assert
         assert!(output.contains("ARCHITECTURE"));
         assert!(output.contains("chromium"));
         assert!(output.contains("aarch64-darwin"));
     }
 
     #[test]
+    fn unfree_license_denied_lists_package_and_remediation_hint() {
+        let errors = vec![PackageValidationError::UnfreeLicenseDenied {
+            package: "terraform".to_string(),
+        }];
+
+        let output = format_error_sections(&errors);
+
+        assert!(output.contains("UNFREE_LICENSE_DENIED"));
+        assert!(output.contains("terraform"));
+        assert!(output.contains("allowUnfree: true"));
+    }
+
+    #[test]
     fn combines_distinct_error_categories() {
-        // Arrange
         let errors = vec![
             PackageValidationError::PackageNotFound {
                 package: "pkg1".to_string(),
@@ -176,10 +212,8 @@ mod tests {
             },
         ];
 
-        // Act
         let output = format_error_sections(&errors);
 
-        // Assert
         assert!(output.contains("PACKAGE_NOT_FOUND"));
         assert!(output.contains("ARCHITECTURE"));
         assert!(output.contains("pkg1"));
@@ -188,16 +222,13 @@ mod tests {
 
     #[test]
     fn unknown_error_includes_package_and_message() {
-        // Arrange
         let errors = vec![PackageValidationError::UnknownError {
             package: "somepkg".to_string(),
             message: "strange error occurred".to_string(),
         }];
 
-        // Act
         let output = format_error_sections(&errors);
 
-        // Assert
         assert!(output.contains("UNKNOWN_ERROR"));
         assert!(output.contains("somepkg"));
         assert!(output.contains("strange error"));
@@ -205,7 +236,6 @@ mod tests {
 
     #[test]
     fn version_not_found_lists_each_package_version_and_message() {
-        // Arrange
         let errors = vec![
             PackageValidationError::VersionNotFound {
                 package: "go".to_string(),
@@ -219,10 +249,8 @@ mod tests {
             },
         ];
 
-        // Act
         let output = format_error_sections(&errors);
 
-        // Assert
         assert!(output.contains("VERSION_NOT_FOUND"), "got: {output}");
         assert!(output.contains("go"), "got: {output}");
         assert!(output.contains("9.9.9"), "got: {output}");

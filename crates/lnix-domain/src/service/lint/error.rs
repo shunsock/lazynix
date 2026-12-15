@@ -21,6 +21,15 @@ pub enum PackageValidationError {
         arch: String,
     },
 
+    /// Package has an unfree license and `allowUnfree` is not `true`
+    #[error(
+        "Package '{package}' has an unfree license; set `devShell.allowUnfree: true` in lazynix.yaml to allow it"
+    )]
+    UnfreeLicenseDenied {
+        /// Name of the package denied by the unfree-license check
+        package: String,
+    },
+
     /// Pinned version could not be resolved via nix-versions
     #[error("Version '{version}' of package '{package}' could not be resolved: {message}")]
     VersionNotFound {

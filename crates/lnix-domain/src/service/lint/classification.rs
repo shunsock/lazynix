@@ -20,6 +20,14 @@ use super::error::PackageValidationError;
 /// assert!(matches!(result, PackageValidationError::PackageNotFound { .. }));
 /// ```
 pub fn classify_nix_eval_error(package: &str, stderr: &str) -> PackageValidationError {
+    // NOTE: "Refusing to evaluate package" also prefixes the
+    // hostPlatform error below, so match only "unfree license".
+    if stderr.contains("unfree license") {
+        return PackageValidationError::UnfreeLicenseDenied {
+            package: package.to_string(),
+        };
+    }
+
     if stderr.contains("does not provide attribute") || stderr.contains("does not provide") {
         return PackageValidationError::PackageNotFound {
             package: package.to_string(),
@@ -93,6 +101,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_classify_unfree_license_denied() {
+        let stderr = "error: Refusing to evaluate package 'terraform-1.15.3' in /nix/store/x/default.nix:85 because it has an unfree license ('bsl11')";
+        let result = classify_nix_eval_error("terraform", stderr);
+        assert_eq!(
+            result,
+            PackageValidationError::UnfreeLicenseDenied {
+                package: "terraform".to_string()
+            }
+        );
+    }
+
+    #[test]
     fn test_classify_package_not_found() {
         let stderr = "error: attribute 'nonexistent' does not provide attribute 'outPath'";
         let result = classify_nix_eval_error("nonexistent", stderr);
@@ -123,6 +143,21 @@ mod tests {
             result,
             PackageValidationError::ArchitectureUnsupported {
                 package: "chromium".to_string(),
+                arch: "aarch64-darwin".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn test_refusing_to_evaluate_for_unsupported_platform_is_not_misclassified_as_unfree() {
+        // SEE: `.outPath` wraps this in the same prefix as an unfree
+        // denial; only "unfree license" disambiguates the two.
+        let stderr = "error: Refusing to evaluate package 'systemd-260.5' in default.nix:824 because it is not available on the requested hostPlatform:\n  hostPlatform.system = \"aarch64-darwin\"";
+        let result = classify_nix_eval_error("systemd", stderr);
+        assert_eq!(
+            result,
+            PackageValidationError::ArchitectureUnsupported {
+                package: "systemd".to_string(),
                 arch: "aarch64-darwin".to_string()
             }
         );

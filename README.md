@@ -272,7 +272,7 @@ described below.
 | `run [--] <command>...` | Run a single command inside the dev environment | `--update`, `--no-regen` (skip regenerating `flake.nix`), `--docker`, `--nix` |
 | `test` | Run test commands defined under `devShell.test:` | `--update`, `--docker`, `--nix` |
 | `task [name] [args...]` | Run a named task from `devShell.task:`; trailing args expand into `{{.CLI_ARGS}}`. Omit `name` (or pass `--list`) to print the available tasks and their descriptions | `--list` (print tasks without running one), `--docker`, `--nix` |
-| `lint` | Validate every declared package (stable + unstable + pinned) via `nix eval`, and verify pinned versions can still be resolved | `--verbose` (`-v`), `--arch <target>` |
+| `lint` | Validate every declared package (stable + unstable + pinned) via `nix eval`, honoring `devShell.allowUnfree`, and verify pinned versions can still be resolved | `--verbose` (`-v`), `--arch <target>` |
 | `search <package>` | Look up available versions via `nix-versions` | `--version <semver>` (`-v`), `--json` (`-j`), `--one` (`-1`) |
 
 ### Global Flags
@@ -296,6 +296,10 @@ described below.
   re-resolves through the resolver rather than reading the `flake.nix`
   cache, so it may also reach the Devbox v1 resolve API on every
   `lint` run.
+- `lint` evaluates each package with the same `devShell.allowUnfree`
+  policy `lnix develop` would use: with `allowUnfree: false` (see
+  below), a package with an unfree license is reported as a
+  `UNFREE_LICENSE_DENIED` lint error instead of passing silently.
 
 ## Configuration
 
