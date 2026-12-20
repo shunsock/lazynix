@@ -12,9 +12,8 @@
       # CONSTRAINT: Cargo.toml の workspace version と一致させなくてはならない。
       # REASON: 乖離すると Nix メタデータと lnix --version の出力が食い違うため。
       pname = "lnix";
-      version = "0.5.0";
+      version = "0.6.0";
 
-      # Release target systems for cross-compilation
       releaseSystems = {
         x86_64-linux = {
           system = "x86_64-linux";
@@ -30,9 +29,8 @@
         };
       };
 
-      # Function to create a package for a specific system
       mkPackageForSystem = { system, rustTarget }: let
-        # For aarch64-linux, cross-compile from x86_64-linux
+        # NOTE: aarch64-linux is cross-compiled from x86_64-linux.
         pkgs = if system == "aarch64-linux"
           then import nixpkgs {
             system = "x86_64-linux";
@@ -46,7 +44,7 @@
 
         craneLib = crane.mkLib pkgs;
 
-        # Custom source filter to include templates and README files
+        # NOTE: templates and README are embedded, so keep them in src.
         src = pkgs.lib.cleanSourceWith {
           src = ./.;
           filter = path: type:
@@ -59,13 +57,10 @@
           inherit src;
           strictDeps = true;
 
-          # Explicitly set package name and version
           inherit pname version;
 
-          # Specify target for cross-compilation
           CARGO_BUILD_TARGET = rustTarget;
 
-          # MacOS-specific dependencies
           buildInputs = pkgs.lib.optionals pkgs.stdenv.isDarwin [
             pkgs.libiconv
           ];
@@ -75,13 +70,11 @@
       in
         craneLib.buildPackage (commonArgs // {
           inherit cargoArtifacts;
-          # Skip tests in Nix build (tests require nix command and binary paths)
-          # Tests are run separately via CI and local development
+          # NOTE: tests need the nix command, so they run in CI, not here.
           doCheck = false;
         });
     in
     {
-      # Release packages for all target platforms
       releasePackages = {
         x86_64-linux = {
           rust_builder = mkPackageForSystem releaseSystems.x86_64-linux;
@@ -100,10 +93,9 @@
           inherit system;
         };
 
-        # Initialize Crane library
         craneLib = crane.mkLib pkgs;
 
-        # Custom source filter to include templates and README files
+        # NOTE: templates and README are embedded, so keep them in src.
         src = pkgs.lib.cleanSourceWith {
           src = ./.;
           filter = path: type:
@@ -112,36 +104,28 @@
             || (builtins.match ".*/README\.md$" path != null);
         };
 
-        # Common arguments for all builds
         commonArgs = {
           inherit src;
           strictDeps = true;
 
-          # Explicitly set package name and version
           inherit pname version;
 
-          # MacOS-specific dependencies
           buildInputs = pkgs.lib.optionals pkgs.stdenv.isDarwin [
             pkgs.libiconv
           ];
         };
 
-        # Build dependencies only (for caching)
         cargoArtifacts = craneLib.buildDepsOnly commonArgs;
 
-        # Build the actual package
         rustBuilder = craneLib.buildPackage (commonArgs // {
           inherit cargoArtifacts;
-          # Skip tests in Nix build (tests require nix command and binary paths)
-          # Tests are run separately via CI and local development
+          # NOTE: tests need the nix command, so they run in CI, not here.
           doCheck = false;
         });
 
       in
       {
-        # Development shell
         devShells.default = craneLib.devShell {
-          # Inherit inputs from checks
           checks = self.checks.${system} or {};
 
           packages = with pkgs; [
@@ -159,18 +143,15 @@
           '';
         };
 
-        # Package outputs
         packages = {
           default = rustBuilder;
           rust_builder = rustBuilder;
         };
 
-        # App for `nix run`
         apps.default = flake-utils.lib.mkApp {
           drv = rustBuilder;
         };
 
-        # Quality checks
         checks = {
           inherit rustBuilder;
 
