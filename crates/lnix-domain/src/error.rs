@@ -264,7 +264,7 @@ pub enum DockerExecutionError {
     DockerDaemonAccessFailed(String),
 
     #[error(
-        "Building a Linux Docker image on macOS requires a Nix Linux builder (e.g., OrbStack, Determinate Nix, or nix-darwin 'nix.linux-builder'): {0}"
+        "Building uncached Linux packages for a Docker image requires a Nix Linux builder matching the target architecture (e.g., OrbStack, Determinate Nix, or nix-darwin 'nix.linux-builder' on macOS): {0}"
     )]
     LinuxBuilderRequiredForDarwin(String),
 

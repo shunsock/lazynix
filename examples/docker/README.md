@@ -5,8 +5,8 @@ Run the exact same Nix-defined DevShell inside an isolated Linux Docker containe
 ## Pre-Requirements
 
 - [Nix](https://nixos.org/download/)
-- Docker (Docker Desktop, OrbStack, or `dockerd`) when using `runtime: docker` or `--docker`
-  - On macOS (Darwin), building Linux container images via Nix requires a configured Nix Linux builder (e.g., OrbStack or `nix.linux-builder`).
+- Docker (Docker Desktop, OrbStack, Colima, or `dockerd`) when using `runtime: docker` or `--docker`
+  - On macOS (Darwin), images build natively without a Nix Linux builder whenever the declared Linux packages hit the Nix binary cache. A Linux builder (e.g., OrbStack, Determinate Nix, or `nix.linux-builder`) is only needed when building uncached Linux packages from source.
 
 ## Configuration
 

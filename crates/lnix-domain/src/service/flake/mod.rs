@@ -249,9 +249,7 @@ devShell:
         let flake = render_from_yaml(BASIC, None);
 
         assert!(flake.contains("shellHook = lazynixShellHookScript;"));
-        assert!(flake.contains(
-            "packages.docker = lazynixDockerStablePackages.dockerTools.buildLayeredImage"
-        ));
+        assert!(flake.contains("packages.docker = stablePackages.dockerTools.buildLayeredImage"));
         assert!(flake.contains("lazynixDockerEntrypoint"));
     }
 }

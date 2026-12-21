@@ -19,11 +19,14 @@ use super::shell_hook::SHARED_SHELL_HOOK_SCRIPT_BINDING;
 /// when recovering cached pinned resolutions from `flake.nix`.
 pub const DOCKER_PINNED_BINDING_PREFIX: &str = "lazynixDockerPinnedPkgs-";
 
+const HOST_STABLE_PACKAGES_BINDING: &str = "stablePackages";
 const DOCKER_TARGET_SYSTEM_BINDING: &str = "lazynixDockerTargetSystem";
 const DOCKER_STABLE_PACKAGES_BINDING: &str = "lazynixDockerStablePackages";
 const DOCKER_UNSTABLE_PACKAGES_BINDING: &str = "lazynixDockerUnstablePackages";
 const DOCKER_INIT_SCRIPT_BINDING: &str = "lazynixDockerInitScript";
 const DOCKER_ENTRYPOINT_BINDING: &str = "lazynixDockerEntrypoint";
+const DOCKER_BIN_SH_BINDING: &str = "lazynixDockerBinSh";
+const DOCKER_USR_BIN_ENV_BINDING: &str = "lazynixDockerUsrBinEnv";
 
 /// Encodes `(name, version)` into the Docker `let`-binding name
 /// `lazynixDockerPinnedPkgs-<name>-<dashed-version>`.
@@ -37,6 +40,14 @@ fn render_docker_target_system_expr(config: &DevShellDefinition) -> String {
     match docker_config.explicit_nix_target_system() {
         Some(explicit_system) => format!("\"{explicit_system}\""),
         None => "builtins.replaceStrings [ \"darwin\" ] [ \"linux\" ] system".to_string(),
+    }
+}
+
+fn render_docker_architecture_expr(config: &DevShellDefinition) -> String {
+    let docker_config = config.dev_shell.effective_docker_config();
+    match docker_config.explicit_docker_arch() {
+        Some(explicit_arch) => format!("\"{explicit_arch}\""),
+        None => format!("{DOCKER_STABLE_PACKAGES_BINDING}.go.GOARCH"),
     }
 }
 
@@ -94,20 +105,41 @@ pub(super) fn render_docker_let_bindings(
     }
 
     sections.push(format!(
-        "        {DOCKER_INIT_SCRIPT_BINDING} = {DOCKER_STABLE_PACKAGES_BINDING}.writeText \"lazynix-docker-init.sh\" {SHARED_SHELL_HOOK_SCRIPT_BINDING};"
+        "        {DOCKER_INIT_SCRIPT_BINDING} = {HOST_STABLE_PACKAGES_BINDING}.writeText \"lazynix-docker-init.sh\" {SHARED_SHELL_HOOK_SCRIPT_BINDING};"
     ));
     sections.push(format!(
-        r#"        {DOCKER_ENTRYPOINT_BINDING} = {DOCKER_STABLE_PACKAGES_BINDING}.writeShellScriptBin "lazynix-docker-entrypoint" ''
-          if [ "$#" -eq 0 ]; then
-            exec ${{{DOCKER_STABLE_PACKAGES_BINDING}.bashInteractive}}/bin/bash --rcfile ${{{DOCKER_INIT_SCRIPT_BINDING}}} -i
-          else
-            lazynix_docker_saved_args=("$@")
-            set --
-            source ${{{DOCKER_INIT_SCRIPT_BINDING}}}
-            set -- "''${{lazynix_docker_saved_args[@]}}"
-            unset lazynix_docker_saved_args
-            exec "$@"
-          fi
+        r#"        {DOCKER_ENTRYPOINT_BINDING} = {HOST_STABLE_PACKAGES_BINDING}.writeTextFile {{
+          name = "lazynix-docker-entrypoint";
+          destination = "/bin/lazynix-docker-entrypoint";
+          executable = true;
+          checkPhase = ''
+            ${{{HOST_STABLE_PACKAGES_BINDING}.bash}}/bin/bash -n "$target"
+          '';
+          text = ''
+            #!${{{DOCKER_STABLE_PACKAGES_BINDING}.bashInteractive}}/bin/bash
+            if [ "$#" -eq 0 ]; then
+              exec ${{{DOCKER_STABLE_PACKAGES_BINDING}.bashInteractive}}/bin/bash --rcfile ${{{DOCKER_INIT_SCRIPT_BINDING}}} -i
+            else
+              lazynix_docker_saved_args=("$@")
+              set --
+              source ${{{DOCKER_INIT_SCRIPT_BINDING}}}
+              set -- "''${{lazynix_docker_saved_args[@]}}"
+              unset lazynix_docker_saved_args
+              exec "$@"
+            fi
+          '';
+        }};"#
+    ));
+    sections.push(format!(
+        r#"        {DOCKER_BIN_SH_BINDING} = {HOST_STABLE_PACKAGES_BINDING}.runCommand "lazynix-docker-bin-sh" {{ }} ''
+          mkdir -p $out/bin
+          ln -s ${{{DOCKER_STABLE_PACKAGES_BINDING}.bashInteractive}}/bin/bash $out/bin/sh
+        '';"#
+    ));
+    sections.push(format!(
+        r#"        {DOCKER_USR_BIN_ENV_BINDING} = {HOST_STABLE_PACKAGES_BINDING}.runCommand "lazynix-docker-usr-bin-env" {{ }} ''
+          mkdir -p $out/usr/bin
+          ln -s ${{{DOCKER_STABLE_PACKAGES_BINDING}.coreutils}}/bin/env $out/usr/bin/env
         '';"#
     ));
 
@@ -159,10 +191,10 @@ fn render_docker_contents(
             {DOCKER_STABLE_PACKAGES_BINDING}.bashInteractive
             {DOCKER_STABLE_PACKAGES_BINDING}.coreutils
             {DOCKER_STABLE_PACKAGES_BINDING}.gnugrep
-            {DOCKER_STABLE_PACKAGES_BINDING}.dockerTools.binSh
-            {DOCKER_STABLE_PACKAGES_BINDING}.dockerTools.usrBinEnv
-            {DOCKER_STABLE_PACKAGES_BINDING}.dockerTools.caCertificates
-            {DOCKER_STABLE_PACKAGES_BINDING}.dockerTools.fakeNss
+            {DOCKER_BIN_SH_BINDING}
+            {DOCKER_USR_BIN_ENV_BINDING}
+            {HOST_STABLE_PACKAGES_BINDING}.dockerTools.caCertificates
+            {HOST_STABLE_PACKAGES_BINDING}.dockerTools.fakeNss
             {DOCKER_ENTRYPOINT_BINDING}"#
     );
 
@@ -185,18 +217,27 @@ fn render_docker_contents(
 }
 
 /// Renders the `packages.docker` attribute inside `eachDefaultSystem`.
+///
+/// Image assembly (`dockerTools.buildLayeredImage`), static helper files
+/// (`caCertificates`, `fakeNss`, entrypoint scripts, and `/bin/sh` /
+/// `/usr/bin/env` symlinks) are built with host `stablePackages`, while
+/// container runtime binaries come from the target Linux package sets.
+/// This allows macOS and cross-architecture hosts to build Linux OCI
+/// images without a Linux builder whenever target packages are cached.
 pub(super) fn render_docker_package_output(
     config: &DevShellDefinition,
     resolved_pinned: &[&PinnedPackageEntry],
 ) -> String {
     let docker_config = config.dev_shell.effective_docker_config();
+    let architecture_expr = render_docker_architecture_expr(config);
     let contents = render_docker_contents(config, resolved_pinned);
     let workdir = docker_config.workdir.as_str();
 
     format!(
-        r#"        packages.docker = {DOCKER_STABLE_PACKAGES_BINDING}.dockerTools.buildLayeredImage {{
+        r#"        packages.docker = {HOST_STABLE_PACKAGES_BINDING}.dockerTools.buildLayeredImage {{
           name = "{DOCKER_DEVSHELL_IMAGE_NAME}";
           tag = "{DOCKER_DEVSHELL_DEFAULT_TAG}";
+          architecture = {architecture_expr};
           contents = [
 {contents}
           ];
@@ -210,9 +251,9 @@ pub(super) fn render_docker_package_output(
             Env = [
               "HOME=/root"
               "LANG=C.UTF-8"
-              "NIX_SSL_CERT_FILE=${{{DOCKER_STABLE_PACKAGES_BINDING}.cacert}}/etc/ssl/certs/ca-bundle.crt"
+              "NIX_SSL_CERT_FILE=${{{HOST_STABLE_PACKAGES_BINDING}.cacert}}/etc/ssl/certs/ca-bundle.crt"
               "PATH=/bin:/sbin:/usr/bin:/usr/sbin"
-              "SSL_CERT_FILE=${{{DOCKER_STABLE_PACKAGES_BINDING}.cacert}}/etc/ssl/certs/ca-bundle.crt"
+              "SSL_CERT_FILE=${{{HOST_STABLE_PACKAGES_BINDING}.cacert}}/etc/ssl/certs/ca-bundle.crt"
               "TERM=xterm-256color"
             ];
           }};
@@ -238,13 +279,30 @@ mod tests {
                 .unwrap();
 
         let bindings = render_docker_let_bindings(&config, &[]);
+        let output = render_docker_package_output(&config, &[]);
 
         assert!(bindings.contains(
             "lazynixDockerTargetSystem = builtins.replaceStrings [ \"darwin\" ] [ \"linux\" ] system;"
         ));
+        assert!(bindings.contains(
+            "lazynixDockerInitScript = stablePackages.writeText \"lazynix-docker-init.sh\" lazynixShellHookScript;"
+        ));
+        assert!(bindings.contains("lazynixDockerEntrypoint = stablePackages.writeTextFile {"));
+        assert!(bindings.contains("#!${lazynixDockerStablePackages.bashInteractive}/bin/bash"));
         assert!(bindings.contains("lazynix_docker_saved_args=(\"$@\")"));
-        assert!(bindings.contains("set --\n            source ${lazynixDockerInitScript}"));
+        assert!(bindings.contains("set --\n              source ${lazynixDockerInitScript}"));
         assert!(bindings.contains("unset lazynix_docker_saved_args"));
+        assert!(bindings.contains("lazynixDockerBinSh = stablePackages.runCommand"));
+        assert!(bindings.contains("lazynixDockerUsrBinEnv = stablePackages.runCommand"));
+        assert!(
+            output.contains("packages.docker = stablePackages.dockerTools.buildLayeredImage {")
+        );
+        assert!(output.contains("architecture = lazynixDockerStablePackages.go.GOARCH;"));
+        assert!(output.contains("stablePackages.dockerTools.caCertificates"));
+        assert!(output.contains("stablePackages.dockerTools.fakeNss"));
+        assert!(
+            output.contains("SSL_CERT_FILE=${stablePackages.cacert}/etc/ssl/certs/ca-bundle.crt")
+        );
     }
 
     #[test]
@@ -269,6 +327,7 @@ devShell:
         let output = render_docker_package_output(&config, &[]);
 
         assert!(bindings.contains("lazynixDockerTargetSystem = \"x86_64-linux\";"));
+        assert!(output.contains("architecture = \"amd64\";"));
         assert!(output.contains("WorkingDir = \"/app\";"));
         assert!(output.contains("PATH=/bin:/sbin:/usr/bin:/usr/sbin"));
         assert!(output.contains("LANG=C.UTF-8"));
