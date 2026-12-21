@@ -39,18 +39,35 @@
             system = lazynixDockerTargetSystem;
             config.allowUnfree = true;
           };
-        lazynixDockerInitScript = lazynixDockerStablePackages.writeText "lazynix-docker-init.sh" lazynixShellHookScript;
-        lazynixDockerEntrypoint = lazynixDockerStablePackages.writeShellScriptBin "lazynix-docker-entrypoint" ''
-          if [ "$#" -eq 0 ]; then
-            exec ${lazynixDockerStablePackages.bashInteractive}/bin/bash --rcfile ${lazynixDockerInitScript} -i
-          else
-            lazynix_docker_saved_args=("$@")
-            set --
-            source ${lazynixDockerInitScript}
-            set -- "''${lazynix_docker_saved_args[@]}"
-            unset lazynix_docker_saved_args
-            exec "$@"
-          fi
+        lazynixDockerInitScript = stablePackages.writeText "lazynix-docker-init.sh" lazynixShellHookScript;
+        lazynixDockerEntrypoint = stablePackages.writeTextFile {
+          name = "lazynix-docker-entrypoint";
+          destination = "/bin/lazynix-docker-entrypoint";
+          executable = true;
+          checkPhase = ''
+            ${stablePackages.bash}/bin/bash -n "$target"
+          '';
+          text = ''
+            #!${lazynixDockerStablePackages.bashInteractive}/bin/bash
+            if [ "$#" -eq 0 ]; then
+              exec ${lazynixDockerStablePackages.bashInteractive}/bin/bash --rcfile ${lazynixDockerInitScript} -i
+            else
+              lazynix_docker_saved_args=("$@")
+              set --
+              source ${lazynixDockerInitScript}
+              set -- "''${lazynix_docker_saved_args[@]}"
+              unset lazynix_docker_saved_args
+              exec "$@"
+            fi
+          '';
+        };
+        lazynixDockerBinSh = stablePackages.runCommand "lazynix-docker-bin-sh" { } ''
+          mkdir -p $out/bin
+          ln -s ${lazynixDockerStablePackages.bashInteractive}/bin/bash $out/bin/sh
+        '';
+        lazynixDockerUsrBinEnv = stablePackages.runCommand "lazynix-docker-usr-bin-env" { } ''
+          mkdir -p $out/usr/bin
+          ln -s ${lazynixDockerStablePackages.coreutils}/bin/env $out/usr/bin/env
         '';
       in
       {
@@ -64,9 +81,10 @@
           shellHook = lazynixShellHookScript;
         };
 
-        packages.docker = lazynixDockerStablePackages.dockerTools.buildLayeredImage {
+        packages.docker = stablePackages.dockerTools.buildLayeredImage {
           name = "lazynix-docker-devshell";
           tag = "latest";
+          architecture = lazynixDockerStablePackages.go.GOARCH;
           contents = [
             # Stable packages
             lazynixDockerStablePackages.python312
@@ -75,10 +93,10 @@
             lazynixDockerStablePackages.bashInteractive
             lazynixDockerStablePackages.coreutils
             lazynixDockerStablePackages.gnugrep
-            lazynixDockerStablePackages.dockerTools.binSh
-            lazynixDockerStablePackages.dockerTools.usrBinEnv
-            lazynixDockerStablePackages.dockerTools.caCertificates
-            lazynixDockerStablePackages.dockerTools.fakeNss
+            lazynixDockerBinSh
+            lazynixDockerUsrBinEnv
+            stablePackages.dockerTools.caCertificates
+            stablePackages.dockerTools.fakeNss
             lazynixDockerEntrypoint
           ];
           extraCommands = ''
@@ -91,9 +109,9 @@
             Env = [
               "HOME=/root"
               "LANG=C.UTF-8"
-              "NIX_SSL_CERT_FILE=${lazynixDockerStablePackages.cacert}/etc/ssl/certs/ca-bundle.crt"
+              "NIX_SSL_CERT_FILE=${stablePackages.cacert}/etc/ssl/certs/ca-bundle.crt"
               "PATH=/bin:/sbin:/usr/bin:/usr/sbin"
-              "SSL_CERT_FILE=${lazynixDockerStablePackages.cacert}/etc/ssl/certs/ca-bundle.crt"
+              "SSL_CERT_FILE=${stablePackages.cacert}/etc/ssl/certs/ca-bundle.crt"
               "TERM=xterm-256color"
             ];
           };

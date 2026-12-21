@@ -27,9 +27,9 @@ LazyNix の `lazynix.yaml` から生成される `flake.nix` に、従来の `de
 | 2 | `packages.docker` の出力タイミング | **常時出力**。`lazynix.yaml` を編集せずいつでも `--docker` で切り替えられるようにする |
 | 3 | ランタイム切り替え | `devShell.runtime` (`nix` \| `docker`, デフォルト `nix`) と CLI フラグ `--docker` / `--nix` (CLI 優先) |
 | 4 | ターゲット OS / Arch 選択 | `devShell.docker.os` (デフォルト `linux`) と `devShell.docker.arch` (`x86_64`/`amd64` \| `aarch64`/`arm64`, 省略時はホスト arch に自動追従) |
-| 5 | Darwin (macOS) 対応 | `flake.nix` 側で `lazynixDockerTargetSystem` を Linux へ解決し、`docker run --platform` も自動付与。ビルド時は Nix の Linux builder を前提とし、未構成時は分かりやすく案内 |
-| 6 | DevShell セマンティクス再現 | `lazynixShellHookScript` を `devShells.default` と `lazynixDockerInitScript` で単一ソース共有し、`writeShellScriptBin` の entrypoint で `dotenv` → `envvar` → `shellAlias` → `shellHook` → `LAZYNIX_TEST_MODE` を同一順序で実行 |
-| 7 | ベースツール同梱 | `buildLayeredImage` の空イメージに `bashInteractive` / `coreutils` / `gnugrep` / `binSh` / `usrBinEnv` / `caCertificates` / `fakeNss` と `/tmp`・`/root` を自動付与 |
+| 5 | Darwin (macOS) / クロス arch 対応 | `flake.nix` 側で `lazynixDockerTargetSystem` を Linux へ解決し、`dockerTools.buildLayeredImage`・静的ファイル・symlink 生成はホスト側 `stablePackages` で実行、`architecture` をターゲットに合わせて明示指定する。ターゲット Linux パッケージがバイナリキャッシュにある限り Linux builder なしでビルド可能とし、未キャッシュのソースビルド時のみ Linux builder の案内を出す |
+| 6 | DevShell セマンティクス再現 | `lazynixShellHookScript` を `devShells.default` と `lazynixDockerInitScript` で単一ソース共有し、ホスト側 `writeTextFile`（shebang はターゲット Linux 側の `bashInteractive`）の entrypoint で `dotenv` → `envvar` → `shellAlias` → `shellHook` → `LAZYNIX_TEST_MODE` を同一順序で実行 |
+| 7 | ベースツール同梱 | `buildLayeredImage` の空イメージにターゲット Linux の `bashInteractive` / `coreutils` / `gnugrep`、ホスト側で生成した `/bin/sh`・`/usr/bin/env` symlink・`caCertificates`・`fakeNss` と `/tmp`・`/root` を自動付与 |
 | 8 | イメージロード最適化 | `nix build --no-link --print-out-paths .#docker` のストアパスハッシュをタグキー (`lazynix-docker-devshell:<store-hash>`) に `docker image inspect` を行い、既存イメージなら `docker load` をスキップ |
 | 9 | 一意な識別子と `FlakeReader` 非干渉 | Rust 型・関数名および Nix バインディング名 (`lazynixDocker*`) は長くなっても一意な名前とする。`devShells.default` 側の `pinnedPkgs-*` を維持し、Docker 側は `lazynixDockerPinnedPkgs-*` で完全分離 |
 | 10 | ビジネスロジックとシステムロジックの分離 | キャッシュタグ導出・`docker load` 出力解析・エラー分類・`docker run` 引数構築はすべて `lnix-domain` の純粋関数に置き、`lnix-infra` はサブプロセス起動・TTY 判定・パス正規化のみを担う |
@@ -192,18 +192,35 @@ devShell:
         lazynixShellHookScript = ''
             echo Ready in isolated DevShell
         '';
-        lazynixDockerInitScript = lazynixDockerStablePackages.writeText "lazynix-docker-init.sh" lazynixShellHookScript;
-        lazynixDockerEntrypoint = lazynixDockerStablePackages.writeShellScriptBin "lazynix-docker-entrypoint" ''
-          if [ "$#" -eq 0 ]; then
-            exec ${lazynixDockerStablePackages.bashInteractive}/bin/bash --rcfile ${lazynixDockerInitScript} -i
-          else
-            lazynix_docker_saved_args=("$@")
-            set --
-            source ${lazynixDockerInitScript}
-            set -- "''${lazynix_docker_saved_args[@]}"
-            unset lazynix_docker_saved_args
-            exec "$@"
-          fi
+        lazynixDockerInitScript = stablePackages.writeText "lazynix-docker-init.sh" lazynixShellHookScript;
+        lazynixDockerEntrypoint = stablePackages.writeTextFile {
+          name = "lazynix-docker-entrypoint";
+          destination = "/bin/lazynix-docker-entrypoint";
+          executable = true;
+          checkPhase = ''
+            ${stablePackages.bash}/bin/bash -n "$target"
+          '';
+          text = ''
+            #!${lazynixDockerStablePackages.bashInteractive}/bin/bash
+            if [ "$#" -eq 0 ]; then
+              exec ${lazynixDockerStablePackages.bashInteractive}/bin/bash --rcfile ${lazynixDockerInitScript} -i
+            else
+              lazynix_docker_saved_args=("$@")
+              set --
+              source ${lazynixDockerInitScript}
+              set -- "''${lazynix_docker_saved_args[@]}"
+              unset lazynix_docker_saved_args
+              exec "$@"
+            fi
+          '';
+        };
+        lazynixDockerBinSh = stablePackages.runCommand "lazynix-docker-bin-sh" { } ''
+          mkdir -p $out/bin
+          ln -s ${lazynixDockerStablePackages.bashInteractive}/bin/bash $out/bin/sh
+        '';
+        lazynixDockerUsrBinEnv = stablePackages.runCommand "lazynix-docker-usr-bin-env" { } ''
+          mkdir -p $out/usr/bin
+          ln -s ${lazynixDockerStablePackages.coreutils}/bin/env $out/usr/bin/env
         '';
       in
       {
@@ -218,9 +235,10 @@ devShell:
           shellHook = lazynixShellHookScript;
         };
 
-        packages.docker = lazynixDockerStablePackages.dockerTools.buildLayeredImage {
+        packages.docker = stablePackages.dockerTools.buildLayeredImage {
           name = "lazynix-docker-devshell";
           tag = "latest";
+          architecture = "amd64";
           contents = [
             # Pinned packages
             lazynixDockerPinnedPkgs-go-1-21-13.go_1_21
@@ -230,10 +248,10 @@ devShell:
             lazynixDockerStablePackages.bashInteractive
             lazynixDockerStablePackages.coreutils
             lazynixDockerStablePackages.gnugrep
-            lazynixDockerStablePackages.dockerTools.binSh
-            lazynixDockerStablePackages.dockerTools.usrBinEnv
-            lazynixDockerStablePackages.dockerTools.caCertificates
-            lazynixDockerStablePackages.dockerTools.fakeNss
+            lazynixDockerBinSh
+            lazynixDockerUsrBinEnv
+            stablePackages.dockerTools.caCertificates
+            stablePackages.dockerTools.fakeNss
             lazynixDockerEntrypoint
           ];
           extraCommands = ''
@@ -246,9 +264,9 @@ devShell:
             Env = [
               "HOME=/root"
               "LANG=C.UTF-8"
-              "NIX_SSL_CERT_FILE=${lazynixDockerStablePackages.cacert}/etc/ssl/certs/ca-bundle.crt"
+              "NIX_SSL_CERT_FILE=${stablePackages.cacert}/etc/ssl/certs/ca-bundle.crt"
               "PATH=/bin:/sbin:/usr/bin:/usr/sbin"
-              "SSL_CERT_FILE=${lazynixDockerStablePackages.cacert}/etc/ssl/certs/ca-bundle.crt"
+              "SSL_CERT_FILE=${stablePackages.cacert}/etc/ssl/certs/ca-bundle.crt"
               "TERM=xterm-256color"
             ];
           };

@@ -68,6 +68,13 @@ impl DockerContainerConfig {
             .map(|arch| format!("{}-{}", arch.as_nix_arch(), self.os.as_nix_os()))
     }
 
+    /// Returns the explicit Docker/OCI architecture identifier (e.g.
+    /// `amd64` or `arm64`) when `arch` is configured, or `None` when the
+    /// generated flake should track the evaluating host's architecture.
+    pub fn explicit_docker_arch(&self) -> Option<&'static str> {
+        self.arch.map(DockerTargetArch::as_docker_platform_arch)
+    }
+
     /// Returns the explicit `docker run --platform` value (e.g.
     /// `linux/amd64`) when `arch` is configured, or `None` when Docker
     /// should match the host's native Linux architecture.
@@ -96,6 +103,7 @@ mod tests {
         assert_eq!(config.network.as_str(), "bridge");
         assert!(config.ports.is_empty());
         assert_eq!(config.explicit_nix_target_system(), None);
+        assert_eq!(config.explicit_docker_arch(), None);
         assert_eq!(config.explicit_docker_platform(), None);
     }
 
@@ -115,6 +123,7 @@ ports:
             config.explicit_nix_target_system().as_deref(),
             Some("x86_64-linux")
         );
+        assert_eq!(config.explicit_docker_arch(), Some("amd64"));
         assert_eq!(
             config.explicit_docker_platform().as_deref(),
             Some("linux/amd64")

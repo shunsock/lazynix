@@ -583,9 +583,15 @@ lnix develop --nix             # override `runtime: docker` back to native Nix
 ```
 
 > **Notes:**
-> - **macOS / Darwin:** Building Linux container images via Nix on macOS
->   requires a configured Nix Linux builder (such as OrbStack, Determinate
->   Nix, or `nix.linux-builder`).
+> - **macOS / Darwin & cross-architecture builds:** Image assembly
+>   (`dockerTools.buildLayeredImage`), helper scripts, and static base
+>   files run on the host system, while container binaries are fetched
+>   from the target Linux package set. When all declared Linux packages
+>   are available in the Nix binary cache, images build directly on macOS
+>   (or cross-architecture Linux) without a Linux builder. A configured
+>   Nix Linux builder (such as OrbStack, Determinate Nix, or
+>   `nix.linux-builder`) is only needed when building uncached Linux
+>   packages (e.g., unfree packages not cached by Hydra) from source.
 > - **`mkShell` `setupHook`s:** `dockerTools.buildLayeredImage` merges
 >   package trees via `symlinkJoin` rather than running Nix `stdenv`
 >   build-time `setupHook`s (e.g. automatic `PKG_CONFIG_PATH` or

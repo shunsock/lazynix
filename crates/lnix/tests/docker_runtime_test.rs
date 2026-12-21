@@ -82,12 +82,10 @@ devShell:
         .success();
 
     let flake = fs::read_to_string(temp_dir.path().join("flake.nix")).unwrap();
-    assert!(
-        flake.contains(
-            "packages.docker = lazynixDockerStablePackages.dockerTools.buildLayeredImage"
-        )
-    );
+    assert!(flake.contains("packages.docker = stablePackages.dockerTools.buildLayeredImage"));
     assert!(flake.contains("lazynixDockerTargetSystem = \"aarch64-linux\";"));
+    assert!(flake.contains("architecture = \"arm64\";"));
+    assert!(flake.contains("#!${lazynixDockerStablePackages.bashInteractive}/bin/bash"));
     assert!(flake.contains("WorkingDir = \"/app\";"));
     assert!(flake.contains("lazynixDockerStablePackages.python312"));
 }
