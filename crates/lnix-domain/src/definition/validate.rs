@@ -1,4 +1,7 @@
+use std::collections::HashSet;
+
 use crate::definition::dev_shell::DevShellDefinition;
+use crate::definition::docker::DockerVolumeMount;
 use crate::error::{Diagnostic, PinnedNameCollision, ValidationError};
 use crate::service::flake::pinned::{binding_name, input_name};
 
@@ -43,6 +46,7 @@ pub fn validate_config(config: &DevShellDefinition) -> Result<Vec<Diagnostic>, V
 
     let package = &config.dev_shell.package;
     reject_duplicate_package_names(package)?;
+    reject_conflicting_docker_volumes(config)?;
 
     let mut diagnostics = Vec::new();
     let has_no_packages =
@@ -98,6 +102,32 @@ fn reject_duplicate_package_names(package: &crate::Package) -> Result<(), Valida
     }
 }
 
+/// Rejects `docker.volumes` entries that target `docker.workdir` (which
+/// is already bound to the project workspace) or duplicate another
+/// entry's `target`.
+fn reject_conflicting_docker_volumes(config: &DevShellDefinition) -> Result<(), ValidationError> {
+    let Some(docker) = &config.dev_shell.docker else {
+        return Ok(());
+    };
+    let workdir = docker.workdir.as_str();
+    let mut seen_targets = HashSet::new();
+
+    for mount in &docker.volumes {
+        let target = mount.target().as_str();
+        if target == workdir {
+            return Err(ValidationError::DockerVolumeTargetConflictsWithWorkdir(
+                target.to_string(),
+            ));
+        }
+        if !seen_targets.insert(target) {
+            return Err(ValidationError::DuplicateDockerVolumeTarget(
+                target.to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Finds `env.dotenv` and `shellAlias` entries that escape the project
 /// workspace (`/` absolute paths, `~` / `$HOME` references, or relative
 /// paths traversing above the workspace root via `..`) and therefore
@@ -143,6 +173,34 @@ pub fn diagnose_docker_discarded_port_mappings(config: &DevShellDefinition) -> V
             .map(|port| port.as_str().to_string())
             .collect(),
     }]
+}
+
+/// Finds `docker.volumes` bind mounts whose host `source` points outside
+/// the project workspace (`/` absolute paths, `~`/`~/` home references,
+/// or `..` traversal) so the user receives a security and portability
+/// warning before entering the container.
+pub fn diagnose_docker_host_bind_mounts(config: &DevShellDefinition) -> Vec<Diagnostic> {
+    let Some(docker) = &config.dev_shell.docker else {
+        return Vec::new();
+    };
+    let mut diagnostics = Vec::new();
+    for mount in &docker.volumes {
+        if let DockerVolumeMount::Bind {
+            source,
+            target,
+            readonly,
+            ..
+        } = mount
+            && path_escapes_project_workspace(source.as_str())
+        {
+            diagnostics.push(Diagnostic::DockerBindMountOutsideWorkspace {
+                source: source.as_str().to_string(),
+                target: target.as_str().to_string(),
+                readonly: *readonly,
+            });
+        }
+    }
+    diagnostics
 }
 
 fn path_escapes_project_workspace(path: &str) -> bool {
@@ -533,6 +591,99 @@ devShell:
             vec![Diagnostic::DockerUnmountedDotenvPath(
                 "~/.secrets.env".to_string()
             )]
+        );
+    }
+
+    #[test]
+    fn rejects_docker_volume_target_conflicting_with_workdir() {
+        let yaml = r#"
+devShell:
+  docker:
+    workdir: /app
+    volumes:
+      - type: volume
+        source: cache
+        target: /app
+  package:
+    stable:
+      - name: bash
+"#;
+        let config = parse(yaml);
+        assert_rejects(
+            &config,
+            ValidationError::DockerVolumeTargetConflictsWithWorkdir("/app".to_string()),
+        );
+    }
+
+    #[test]
+    fn rejects_duplicate_docker_volume_targets() {
+        let yaml = r#"
+devShell:
+  docker:
+    volumes:
+      - type: volume
+        source: cache-a
+        target: /data
+      - type: bind
+        source: ./local
+        target: /data
+  package:
+    stable:
+      - name: bash
+"#;
+        let config = parse(yaml);
+        assert_rejects(
+            &config,
+            ValidationError::DuplicateDockerVolumeTarget("/data".to_string()),
+        );
+    }
+
+    #[test]
+    fn diagnoses_host_bind_mounts_outside_workspace_and_ignores_workspace_or_named_volumes() {
+        let yaml = r#"
+devShell:
+  docker:
+    volumes:
+      - type: volume
+        source: uv-cache
+        target: /home/lazynix/.cache/uv
+      - type: bind
+        source: ./local-data
+        target: /data/local
+      - type: bind
+        source: ~/.gitconfig
+        target: /home/lazynix/.gitconfig
+        readonly: true
+      - type: bind
+        source: /opt/datasets
+        target: /data/shared
+      - type: bind
+        source: ../sibling
+        target: /data/sibling
+  package:
+    stable:
+      - name: bash
+"#;
+        let config = parse(yaml);
+        assert_eq!(
+            diagnose_docker_host_bind_mounts(&config),
+            vec![
+                Diagnostic::DockerBindMountOutsideWorkspace {
+                    source: "~/.gitconfig".to_string(),
+                    target: "/home/lazynix/.gitconfig".to_string(),
+                    readonly: true,
+                },
+                Diagnostic::DockerBindMountOutsideWorkspace {
+                    source: "/opt/datasets".to_string(),
+                    target: "/data/shared".to_string(),
+                    readonly: false,
+                },
+                Diagnostic::DockerBindMountOutsideWorkspace {
+                    source: "../sibling".to_string(),
+                    target: "/data/sibling".to_string(),
+                    readonly: false,
+                },
+            ]
         );
     }
 }

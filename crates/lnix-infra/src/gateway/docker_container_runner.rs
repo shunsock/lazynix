@@ -7,18 +7,22 @@
 //! disk, spawning `nix` / `docker`, checking terminal descriptors, and
 //! canonicalizing the host workspace path.
 
+use std::collections::HashSet;
+use std::env;
 use std::fs;
 use std::io::{self, IsTerminal};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use lnix_domain::interface::gateway::DockerContainerRunner;
 use lnix_domain::{
-    BuiltNixDockerArchive, DOCKER_FLAKE_PACKAGE_INSTALLABLE, DockerContainerCommandMode,
-    DockerContainerConfig, DockerExecutionError, DockerImageReference, DockerRunInvocationPlan,
-    build_docker_run_arguments, classify_docker_daemon_failure,
-    classify_docker_image_build_failure, classify_docker_info_failure,
-    parse_nix_docker_build_output, resolve_loaded_docker_image_reference,
+    BuiltNixDockerArchive, DOCKER_FLAKE_PACKAGE_INSTALLABLE, Diagnostic,
+    DockerContainerCommandMode, DockerContainerConfig, DockerContainerUser, DockerExecutionError,
+    DockerImageReference, DockerRunInvocationPlan, DockerVolumeMount, ResolvedDockerRuntimeOptions,
+    ResolvedDockerUser, ResolvedDockerVolumeMount, build_docker_run_arguments,
+    classify_docker_daemon_failure, classify_docker_image_build_failure,
+    classify_docker_info_failure, parse_nix_docker_build_output,
+    resolve_loaded_docker_image_reference,
 };
 
 use crate::paths::WorkspacePaths;
@@ -209,10 +213,116 @@ impl SubprocessDockerContainerRunner {
         Ok(())
     }
 
+    fn resolve_runtime_options_with_host_context(
+        &self,
+        docker_config: &DockerContainerConfig,
+        home_dir: Option<&Path>,
+        env_exists: impl Fn(&str) -> bool,
+        host_uid_gid: impl FnOnce() -> Result<(u32, u32), DockerExecutionError>,
+    ) -> Result<ResolvedDockerRuntimeOptions, DockerExecutionError> {
+        let user = match docker_config.user {
+            DockerContainerUser::Root => ResolvedDockerUser::Root,
+            DockerContainerUser::UidGid { uid, gid } => ResolvedDockerUser::Numeric { uid, gid },
+            DockerContainerUser::Host => {
+                let (uid, gid) = host_uid_gid()?;
+                ResolvedDockerUser::Numeric { uid, gid }
+            }
+        };
+
+        let mut diagnostics = Vec::new();
+        let mut pass_env = Vec::new();
+        let mut seen_env = HashSet::new();
+        for env_name in &docker_config.pass_env {
+            if !seen_env.insert(env_name.as_str()) {
+                continue;
+            }
+            if env_exists(env_name.as_str()) {
+                pass_env.push(env_name.clone());
+            } else {
+                diagnostics.push(Diagnostic::DockerMissingPassEnv(
+                    env_name.as_str().to_string(),
+                ));
+            }
+        }
+
+        let mut volumes = Vec::new();
+        for mount in &docker_config.volumes {
+            match mount {
+                DockerVolumeMount::Volume {
+                    source,
+                    target,
+                    readonly,
+                } => {
+                    volumes.push(ResolvedDockerVolumeMount::Volume {
+                        source: source.clone(),
+                        target: target.clone(),
+                        readonly: *readonly,
+                    });
+                }
+                DockerVolumeMount::Bind {
+                    source,
+                    target,
+                    readonly,
+                    optional,
+                } => {
+                    let candidate = expand_bind_source_path(
+                        source.as_str(),
+                        self.paths.config_dir(),
+                        home_dir,
+                    )?;
+                    match fs::canonicalize(&candidate) {
+                        Ok(canonical) => {
+                            let host_absolute_path = canonical
+                                .to_str()
+                                .ok_or_else(|| {
+                                    DockerExecutionError::InvalidWorkspaceMountPath(
+                                        canonical.display().to_string(),
+                                    )
+                                })?
+                                .to_string();
+                            volumes.push(ResolvedDockerVolumeMount::Bind {
+                                host_absolute_path,
+                                target: target.clone(),
+                                readonly: *readonly,
+                            });
+                        }
+                        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                            if *optional {
+                                diagnostics.push(Diagnostic::DockerOptionalBindMountSkipped {
+                                    source: source.as_str().to_string(),
+                                    target: target.as_str().to_string(),
+                                });
+                            } else {
+                                return Err(DockerExecutionError::BindMountSourceNotFound {
+                                    host_source: source.as_str().to_string(),
+                                    resolved_path: candidate.display().to_string(),
+                                });
+                            }
+                        }
+                        Err(err) => {
+                            return Err(DockerExecutionError::BindMountResolutionFailed {
+                                host_source: source.as_str().to_string(),
+                                detail: err.to_string(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(ResolvedDockerRuntimeOptions {
+            user,
+            volumes,
+            pass_env,
+            diagnostics,
+        })
+    }
+
     fn run_container_with_mode(
         &self,
         image: &DockerImageReference,
         docker_config: &DockerContainerConfig,
+        resolved_options: &ResolvedDockerRuntimeOptions,
         command_mode: DockerContainerCommandMode<'_>,
     ) -> Result<i32, DockerExecutionError> {
         let canonical_workspace = fs::canonicalize(self.paths.config_dir())
@@ -228,6 +338,7 @@ impl SubprocessDockerContainerRunner {
             host_workspace_absolute_path: workspace_str,
             image_reference: image,
             container_config: docker_config,
+            resolved_options,
             stdio_is_interactive_tty,
             command_mode,
         })?;
@@ -241,6 +352,45 @@ impl SubprocessDockerContainerRunner {
     }
 }
 
+fn expand_bind_source_path(
+    raw_source: &str,
+    workspace_dir: &Path,
+    home_dir: Option<&Path>,
+) -> Result<PathBuf, DockerExecutionError> {
+    if raw_source == "~" {
+        return home_dir
+            .map(Path::to_path_buf)
+            .ok_or_else(|| DockerExecutionError::HomeDirectoryNotSet(raw_source.to_string()));
+    }
+    if let Some(rest) = raw_source.strip_prefix("~/") {
+        let home = home_dir
+            .ok_or_else(|| DockerExecutionError::HomeDirectoryNotSet(raw_source.to_string()))?;
+        return Ok(home.join(rest));
+    }
+    let path = Path::new(raw_source);
+    if path.is_absolute() {
+        Ok(path.to_path_buf())
+    } else {
+        Ok(workspace_dir.join(path))
+    }
+}
+
+#[cfg(unix)]
+fn current_host_uid_gid() -> Result<(u32, u32), DockerExecutionError> {
+    unsafe extern "C" {
+        fn getuid() -> u32;
+        fn getgid() -> u32;
+    }
+    // SAFETY: POSIX `getuid` and `getgid` are thread-safe, have no
+    // preconditions, and always succeed.
+    Ok(unsafe { (getuid(), getgid()) })
+}
+
+#[cfg(not(unix))]
+fn current_host_uid_gid() -> Result<(u32, u32), DockerExecutionError> {
+    Err(DockerExecutionError::HostUserResolutionUnsupported)
+}
+
 fn map_docker_spawn_error(err: io::Error) -> DockerExecutionError {
     if err.kind() == io::ErrorKind::NotFound {
         DockerExecutionError::DockerCliNotFound
@@ -250,6 +400,21 @@ fn map_docker_spawn_error(err: io::Error) -> DockerExecutionError {
 }
 
 impl DockerContainerRunner for SubprocessDockerContainerRunner {
+    fn resolve_runtime_options(
+        &self,
+        docker_config: &DockerContainerConfig,
+    ) -> Result<ResolvedDockerRuntimeOptions, DockerExecutionError> {
+        let home_dir = env::var_os("HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
+        self.resolve_runtime_options_with_host_context(
+            docker_config,
+            home_dir.as_deref(),
+            |name| env::var_os(name).is_some(),
+            current_host_uid_gid,
+        )
+    }
+
     fn prepare_dev_shell_image(&self) -> Result<DockerImageReference, DockerExecutionError> {
         self.verify_flake_file_present()?;
         self.verify_docker_daemon_reachable()?;
@@ -264,10 +429,12 @@ impl DockerContainerRunner for SubprocessDockerContainerRunner {
         &self,
         image: &DockerImageReference,
         docker_config: &DockerContainerConfig,
+        resolved_options: &ResolvedDockerRuntimeOptions,
     ) -> Result<(), DockerExecutionError> {
         match self.run_container_with_mode(
             image,
             docker_config,
+            resolved_options,
             DockerContainerCommandMode::InteractiveShell,
         )? {
             0 => Ok(()),
@@ -279,11 +446,13 @@ impl DockerContainerRunner for SubprocessDockerContainerRunner {
         &self,
         image: &DockerImageReference,
         docker_config: &DockerContainerConfig,
+        resolved_options: &ResolvedDockerRuntimeOptions,
         command_args: &[String],
     ) -> Result<i32, DockerExecutionError> {
         self.run_container_with_mode(
             image,
             docker_config,
+            resolved_options,
             DockerContainerCommandMode::DirectCommand(command_args),
         )
     }
@@ -292,19 +461,27 @@ impl DockerContainerRunner for SubprocessDockerContainerRunner {
         &self,
         image: &DockerImageReference,
         docker_config: &DockerContainerConfig,
+        resolved_options: &ResolvedDockerRuntimeOptions,
     ) -> Result<i32, DockerExecutionError> {
-        self.run_container_with_mode(image, docker_config, DockerContainerCommandMode::TestSuite)
+        self.run_container_with_mode(
+            image,
+            docker_config,
+            resolved_options,
+            DockerContainerCommandMode::TestSuite,
+        )
     }
 
     fn execute_sequential_task(
         &self,
         image: &DockerImageReference,
         docker_config: &DockerContainerConfig,
+        resolved_options: &ResolvedDockerRuntimeOptions,
         task_commands: &[String],
     ) -> Result<i32, DockerExecutionError> {
         self.run_container_with_mode(
             image,
             docker_config,
+            resolved_options,
             DockerContainerCommandMode::SequentialTask(task_commands),
         )
     }
@@ -556,24 +733,35 @@ esac
         );
         let image: DockerImageReference = "lazynix-docker-devshell:hash123".parse().unwrap();
         let cfg = DockerContainerConfig::default();
+        let resolved = ResolvedDockerRuntimeOptions::default();
 
-        runner.enter_interactive_shell(&image, &cfg).unwrap();
+        runner
+            .enter_interactive_shell(&image, &cfg, &resolved)
+            .unwrap();
         assert_eq!(
             runner
-                .execute_command(&image, &cfg, &["echo".into(), "ok".into()])
+                .execute_command(&image, &cfg, &resolved, &["echo".into(), "ok".into()])
                 .unwrap(),
             0
         );
         assert_eq!(
             runner
-                .execute_command(&image, &cfg, &["fail_me".into()])
+                .execute_command(&image, &cfg, &resolved, &["fail_me".into()])
                 .unwrap(),
             19
         );
-        assert_eq!(runner.execute_test_suite(&image, &cfg).unwrap(), 0);
+        assert_eq!(
+            runner.execute_test_suite(&image, &cfg, &resolved).unwrap(),
+            0
+        );
         assert_eq!(
             runner
-                .execute_sequential_task(&image, &cfg, &["echo a".into(), "echo b".into()])
+                .execute_sequential_task(
+                    &image,
+                    &cfg,
+                    &resolved,
+                    &["echo a".into(), "echo b".into()]
+                )
                 .unwrap(),
             0
         );
@@ -585,7 +773,7 @@ esac
             failing_shell_docker,
         );
         assert!(matches!(
-            failing_shell_runner.enter_interactive_shell(&image, &cfg),
+            failing_shell_runner.enter_interactive_shell(&image, &cfg, &resolved),
             Err(DockerExecutionError::ContainerNonZeroExit(23))
         ));
 
@@ -594,5 +782,141 @@ esac
         assert!(log.contains("--mount type=bind,source="));
         assert!(log.contains("LAZYNIX_TEST_MODE=1"));
         assert!(log.contains("echo a && echo b"));
+    }
+
+    #[test]
+    fn resolves_host_user_pass_env_and_volumes_with_diagnostics() {
+        let dir = setup_workspace_with_flake();
+        let home_dir = TempDir::new().unwrap();
+        let local_data = dir.path().join("local-data");
+        fs::create_dir(&local_data).unwrap();
+        let gitconfig = home_dir.path().join(".gitconfig");
+        fs::write(&gitconfig, "[user]\nname = dev\n").unwrap();
+
+        let cfg: DockerContainerConfig = serde_yaml::from_str(
+            r#"
+user: host
+passEnv:
+  - PRESENT_VAR
+  - MISSING_VAR
+  - PRESENT_VAR
+volumes:
+  - type: volume
+    source: uv-cache
+    target: /home/lazynix/.cache/uv
+  - type: bind
+    source: ./local-data
+    target: /data/local
+  - type: bind
+    source: ~/.gitconfig
+    target: /home/lazynix/.gitconfig
+    readonly: true
+  - type: bind
+    source: ~/.missing-optional
+    target: /home/lazynix/.missing
+    optional: true
+"#,
+        )
+        .unwrap();
+
+        let runner = SubprocessDockerContainerRunner::new(WorkspacePaths::new(dir.path()));
+        let resolved = runner
+            .resolve_runtime_options_with_host_context(
+                &cfg,
+                Some(home_dir.path()),
+                |name| name == "PRESENT_VAR",
+                || Ok((1000, 1000)),
+            )
+            .unwrap();
+
+        assert_eq!(
+            resolved.user,
+            ResolvedDockerUser::Numeric {
+                uid: 1000,
+                gid: 1000
+            }
+        );
+        assert_eq!(
+            resolved
+                .pass_env
+                .iter()
+                .map(|v| v.as_str())
+                .collect::<Vec<_>>(),
+            vec!["PRESENT_VAR"]
+        );
+        assert_eq!(resolved.volumes.len(), 3);
+        assert!(matches!(
+            &resolved.volumes[0],
+            ResolvedDockerVolumeMount::Volume { source, target, readonly: false }
+                if source.as_str() == "uv-cache" && target.as_str() == "/home/lazynix/.cache/uv"
+        ));
+        assert!(matches!(
+            &resolved.volumes[1],
+            ResolvedDockerVolumeMount::Bind { host_absolute_path, target, readonly: false }
+                if host_absolute_path == fs::canonicalize(&local_data).unwrap().to_str().unwrap()
+                    && target.as_str() == "/data/local"
+        ));
+        assert!(matches!(
+            &resolved.volumes[2],
+            ResolvedDockerVolumeMount::Bind { host_absolute_path, target, readonly: true }
+                if host_absolute_path == fs::canonicalize(&gitconfig).unwrap().to_str().unwrap()
+                    && target.as_str() == "/home/lazynix/.gitconfig"
+        ));
+        assert_eq!(
+            resolved.diagnostics,
+            vec![
+                Diagnostic::DockerMissingPassEnv("MISSING_VAR".to_string()),
+                Diagnostic::DockerOptionalBindMountSkipped {
+                    source: "~/.missing-optional".to_string(),
+                    target: "/home/lazynix/.missing".to_string(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn errors_when_required_bind_mount_source_or_home_is_missing() {
+        let dir = setup_workspace_with_flake();
+        let runner = SubprocessDockerContainerRunner::new(WorkspacePaths::new(dir.path()));
+
+        let missing_required: DockerContainerConfig = serde_yaml::from_str(
+            r#"
+volumes:
+  - type: bind
+    source: ./does-not-exist
+    target: /data
+"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            runner.resolve_runtime_options_with_host_context(
+                &missing_required,
+                None,
+                |_| false,
+                || Ok((1000, 1000)),
+            ),
+            Err(DockerExecutionError::BindMountSourceNotFound { host_source, .. })
+                if host_source == "./does-not-exist"
+        ));
+
+        let missing_home: DockerContainerConfig = serde_yaml::from_str(
+            r#"
+volumes:
+  - type: bind
+    source: ~/.gitconfig
+    target: /home/lazynix/.gitconfig
+    optional: true
+"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            runner.resolve_runtime_options_with_host_context(
+                &missing_home,
+                None,
+                |_| false,
+                || Ok((1000, 1000)),
+            ),
+            Err(DockerExecutionError::HomeDirectoryNotSet(src)) if src == "~/.gitconfig"
+        ));
     }
 }

@@ -5,7 +5,9 @@
 //! remain globally unambiguous inside `flake.nix` and never collide with
 //! `FlakeReader`'s `pinnedPkgs-*` cache-recovery prefix.
 
-use crate::service::docker_runtime::{DOCKER_DEVSHELL_DEFAULT_TAG, DOCKER_DEVSHELL_IMAGE_NAME};
+use crate::service::docker_runtime::{
+    DOCKER_DEVSHELL_DEFAULT_TAG, DOCKER_DEVSHELL_IMAGE_NAME, DOCKER_NON_ROOT_HOME_DIR,
+};
 use crate::{DevShellDefinition, PackageEntry, PackageName, PackageVersion, PinnedPackageEntry};
 
 use super::pinned::{binding_name, input_name, replace_dots_with_hyphens};
@@ -117,6 +119,15 @@ pub(super) fn render_docker_let_bindings(
           '';
           text = ''
             #!${{{DOCKER_STABLE_PACKAGES_BINDING}.bashInteractive}}/bin/bash
+            lazynix_docker_uid=$(${{{DOCKER_STABLE_PACKAGES_BINDING}.coreutils}}/bin/id -u)
+            lazynix_docker_gid=$(${{{DOCKER_STABLE_PACKAGES_BINDING}.coreutils}}/bin/id -g)
+            if [ -w /etc/passwd ] && ! ${{{DOCKER_STABLE_PACKAGES_BINDING}.gnugrep}}/bin/grep -q "^[^:]*:[^:]*:''${{lazynix_docker_uid}}:" /etc/passwd 2>/dev/null; then
+              printf 'lazynix:x:%s:%s:LazyNix User:%s:/bin/bash\n' "$lazynix_docker_uid" "$lazynix_docker_gid" "''${{HOME:-{DOCKER_NON_ROOT_HOME_DIR}}}" >> /etc/passwd 2>/dev/null || true
+            fi
+            if [ -w /etc/group ] && ! ${{{DOCKER_STABLE_PACKAGES_BINDING}.gnugrep}}/bin/grep -q "^[^:]*:[^:]*:''${{lazynix_docker_gid}}:" /etc/group 2>/dev/null; then
+              printf 'lazynix:x:%s:\n' "$lazynix_docker_gid" >> /etc/group 2>/dev/null || true
+            fi
+            unset lazynix_docker_uid lazynix_docker_gid
             if [ "$#" -eq 0 ]; then
               exec ${{{DOCKER_STABLE_PACKAGES_BINDING}.bashInteractive}}/bin/bash --rcfile ${{{DOCKER_INIT_SCRIPT_BINDING}}} -i
             else
@@ -233,6 +244,8 @@ pub(super) fn render_docker_package_output(
     let contents = render_docker_contents(config, resolved_pinned);
     let workdir = docker_config.workdir.as_str();
 
+    let non_root_home_rel = DOCKER_NON_ROOT_HOME_DIR.trim_start_matches('/');
+
     format!(
         r#"        packages.docker = {HOST_STABLE_PACKAGES_BINDING}.dockerTools.buildLayeredImage {{
           name = "{DOCKER_DEVSHELL_IMAGE_NAME}";
@@ -244,6 +257,12 @@ pub(super) fn render_docker_package_output(
           extraCommands = ''
             mkdir -p -m 1777 tmp
             mkdir -p -m 0700 root
+            mkdir -p -m 1777 {non_root_home_rel}
+            mkdir -p -m 0755 etc
+            rm -f etc/passwd etc/group
+            cat ${{{HOST_STABLE_PACKAGES_BINDING}.dockerTools.fakeNss}}/etc/passwd > etc/passwd
+            cat ${{{HOST_STABLE_PACKAGES_BINDING}.dockerTools.fakeNss}}/etc/group > etc/group
+            chmod 0666 etc/passwd etc/group
           '';
           config = {{
             Entrypoint = [ "${{{DOCKER_ENTRYPOINT_BINDING}}}/bin/lazynix-docker-entrypoint" ];
@@ -289,6 +308,12 @@ mod tests {
         ));
         assert!(bindings.contains("lazynixDockerEntrypoint = stablePackages.writeTextFile {"));
         assert!(bindings.contains("#!${lazynixDockerStablePackages.bashInteractive}/bin/bash"));
+        assert!(
+            bindings.contains(
+                "lazynix_docker_uid=$(${lazynixDockerStablePackages.coreutils}/bin/id -u)"
+            )
+        );
+        assert!(bindings.contains("''${HOME:-/home/lazynix}"));
         assert!(bindings.contains("lazynix_docker_saved_args=(\"$@\")"));
         assert!(bindings.contains("set --\n              source ${lazynixDockerInitScript}"));
         assert!(bindings.contains("unset lazynix_docker_saved_args"));
@@ -297,6 +322,8 @@ mod tests {
         assert!(
             output.contains("packages.docker = stablePackages.dockerTools.buildLayeredImage {")
         );
+        assert!(output.contains("mkdir -p -m 1777 home/lazynix"));
+        assert!(output.contains("chmod 0666 etc/passwd etc/group"));
         assert!(output.contains("architecture = lazynixDockerStablePackages.go.GOARCH;"));
         assert!(output.contains("stablePackages.dockerTools.caCertificates"));
         assert!(output.contains("stablePackages.dockerTools.fakeNss"));

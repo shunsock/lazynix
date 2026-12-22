@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::values::{
-    DockerNetworkMode, DockerPortMapping, DockerTargetArch, DockerTargetOs, DockerWorkdirPath,
+    DockerBindSourcePath, DockerContainerUser, DockerNetworkMode, DockerPortMapping,
+    DockerTargetArch, DockerTargetOs, DockerVolumeName, DockerVolumeTargetPath, DockerWorkdirPath,
+    EnvVarName,
 };
 
 /// Execution backend selected for the dev shell (`devShell.runtime`).
@@ -34,6 +36,51 @@ pub fn resolve_effective_dev_shell_runtime(
     }
 }
 
+/// A structured volume or bind mount entry declared under
+/// `devShell.docker.volumes`.
+///
+/// Only structured mappings tagged by `type: volume` or `type: bind`
+/// are accepted; shorthand `"src:dst"` strings are intentionally
+/// rejected to avoid ambiguous volume-vs-bind semantics.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
+pub enum DockerVolumeMount {
+    /// Docker-managed named volume (e.g. persistent tool caches).
+    Volume {
+        source: DockerVolumeName,
+        target: DockerVolumeTargetPath,
+        #[serde(default)]
+        readonly: bool,
+    },
+    /// Host filesystem bind mount. Relative paths resolve against the
+    /// directory containing `lazynix.yaml`; `~` / `~/` expand against
+    /// host `HOME`.
+    Bind {
+        source: DockerBindSourcePath,
+        target: DockerVolumeTargetPath,
+        #[serde(default)]
+        readonly: bool,
+        #[serde(default)]
+        optional: bool,
+    },
+}
+
+impl DockerVolumeMount {
+    /// Returns the container destination path for this mount.
+    pub fn target(&self) -> &DockerVolumeTargetPath {
+        match self {
+            Self::Volume { target, .. } | Self::Bind { target, .. } => target,
+        }
+    }
+
+    /// Returns whether the mount is read-only inside the container.
+    pub fn is_readonly(&self) -> bool {
+        match self {
+            Self::Volume { readonly, .. } | Self::Bind { readonly, .. } => *readonly,
+        }
+    }
+}
+
 /// Optional `devShell.docker` section configuring OCI image generation
 /// and container isolation parameters.
 ///
@@ -57,6 +104,18 @@ pub struct DockerContainerConfig {
 
     #[serde(default)]
     pub ports: Vec<DockerPortMapping>,
+
+    #[serde(default)]
+    pub readonly: bool,
+
+    #[serde(default)]
+    pub user: DockerContainerUser,
+
+    #[serde(default)]
+    pub pass_env: Vec<EnvVarName>,
+
+    #[serde(default)]
+    pub volumes: Vec<DockerVolumeMount>,
 }
 
 impl DockerContainerConfig {
@@ -102,9 +161,72 @@ mod tests {
         assert_eq!(config.workdir.as_str(), "/workspace");
         assert_eq!(config.network.as_str(), "bridge");
         assert!(config.ports.is_empty());
+        assert!(!config.readonly);
+        assert_eq!(config.user, DockerContainerUser::Root);
+        assert!(config.pass_env.is_empty());
+        assert!(config.volumes.is_empty());
         assert_eq!(config.explicit_nix_target_system(), None);
         assert_eq!(config.explicit_docker_arch(), None);
         assert_eq!(config.explicit_docker_platform(), None);
+    }
+
+    #[test]
+    fn deserializes_readonly_user_pass_env_and_structured_volumes() {
+        let yaml = r#"
+readonly: true
+user: host
+passEnv:
+  - GITHUB_TOKEN
+  - OPENAI_API_KEY
+volumes:
+  - type: volume
+    source: poc-uv-cache
+    target: /home/lazynix/.cache/uv
+  - type: bind
+    source: ~/.gitconfig
+    target: /home/lazynix/.gitconfig
+    readonly: true
+    optional: true
+"#;
+        let config: DockerContainerConfig = serde_yaml::from_str(yaml).unwrap();
+
+        assert!(config.readonly);
+        assert_eq!(config.user, DockerContainerUser::Host);
+        assert_eq!(config.pass_env.len(), 2);
+        assert_eq!(config.pass_env[0].as_str(), "GITHUB_TOKEN");
+        assert_eq!(config.volumes.len(), 2);
+        assert!(matches!(
+            &config.volumes[0],
+            DockerVolumeMount::Volume {
+                source,
+                target,
+                readonly: false
+            } if source.as_str() == "poc-uv-cache" && target.as_str() == "/home/lazynix/.cache/uv"
+        ));
+        assert!(matches!(
+            &config.volumes[1],
+            DockerVolumeMount::Bind {
+                source,
+                target,
+                readonly: true,
+                optional: true
+            } if source.as_str() == "~/.gitconfig" && target.as_str() == "/home/lazynix/.gitconfig"
+        ));
+    }
+
+    #[test]
+    fn rejects_shorthand_volume_strings_and_optional_on_named_volumes() {
+        let shorthand = "volumes:\n  - \"poc-uv-cache:/home/lazynix/.cache/uv\"\n";
+        assert!(serde_yaml::from_str::<DockerContainerConfig>(shorthand).is_err());
+
+        let optional_named_volume = r#"
+volumes:
+  - type: volume
+    source: poc-uv-cache
+    target: /home/lazynix/.cache/uv
+    optional: true
+"#;
+        assert!(serde_yaml::from_str::<DockerContainerConfig>(optional_named_volume).is_err());
     }
 
     #[test]

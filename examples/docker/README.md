@@ -19,8 +19,21 @@ devShell:
     arch: x86_64
     workdir: /workspace
     network: bridge
+    readonly: false
+    user: host
     ports:
       - "127.0.0.1:8080:8080"
+    passEnv:
+      - GITHUB_TOKEN
+    volumes:
+      - type: volume
+        source: lazynix-example-uv-cache
+        target: /home/lazynix/.cache/uv
+      - type: bind
+        source: ~/.gitconfig
+        target: /home/lazynix/.gitconfig
+        readonly: true
+        optional: true
   package:
     stable:
       - name: python312

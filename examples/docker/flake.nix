@@ -48,6 +48,15 @@
           '';
           text = ''
             #!${lazynixDockerStablePackages.bashInteractive}/bin/bash
+            lazynix_docker_uid=$(${lazynixDockerStablePackages.coreutils}/bin/id -u)
+            lazynix_docker_gid=$(${lazynixDockerStablePackages.coreutils}/bin/id -g)
+            if [ -w /etc/passwd ] && ! ${lazynixDockerStablePackages.gnugrep}/bin/grep -q "^[^:]*:[^:]*:''${lazynix_docker_uid}:" /etc/passwd 2>/dev/null; then
+              printf 'lazynix:x:%s:%s:LazyNix User:%s:/bin/bash\n' "$lazynix_docker_uid" "$lazynix_docker_gid" "''${HOME:-/home/lazynix}" >> /etc/passwd 2>/dev/null || true
+            fi
+            if [ -w /etc/group ] && ! ${lazynixDockerStablePackages.gnugrep}/bin/grep -q "^[^:]*:[^:]*:''${lazynix_docker_gid}:" /etc/group 2>/dev/null; then
+              printf 'lazynix:x:%s:\n' "$lazynix_docker_gid" >> /etc/group 2>/dev/null || true
+            fi
+            unset lazynix_docker_uid lazynix_docker_gid
             if [ "$#" -eq 0 ]; then
               exec ${lazynixDockerStablePackages.bashInteractive}/bin/bash --rcfile ${lazynixDockerInitScript} -i
             else
@@ -101,6 +110,12 @@
           extraCommands = ''
             mkdir -p -m 1777 tmp
             mkdir -p -m 0700 root
+            mkdir -p -m 1777 home/lazynix
+            mkdir -p -m 0755 etc
+            rm -f etc/passwd etc/group
+            cat ${stablePackages.dockerTools.fakeNss}/etc/passwd > etc/passwd
+            cat ${stablePackages.dockerTools.fakeNss}/etc/group > etc/group
+            chmod 0666 etc/passwd etc/group
           '';
           config = {
             Entrypoint = [ "${lazynixDockerEntrypoint}/bin/lazynix-docker-entrypoint" ];

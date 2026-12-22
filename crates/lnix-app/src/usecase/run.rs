@@ -9,7 +9,10 @@ use crate::deps::Deps;
 use crate::error::ApplicationError;
 use crate::event::UseCaseEvent;
 use crate::pipeline;
-use crate::runtime::{emit_docker_runtime_diagnostics, prepare_docker_image_with_events};
+use crate::runtime::{
+    emit_docker_runtime_diagnostics, prepare_docker_image_with_events,
+    resolve_docker_runtime_options_with_events,
+};
 
 /// Renders `flake.nix` (unless `--no-regen` was passed) and runs
 /// `cmd_args` in either `nix develop` or an isolated Docker container.
@@ -68,12 +71,17 @@ pub fn run(
                 .map_or_else(DockerContainerConfig::default, |config| {
                     config.dev_shell.effective_docker_config()
                 });
+            let resolved_options = resolve_docker_runtime_options_with_events(d, &docker_config)?;
             let image = prepare_docker_image_with_events(d)?;
             d.reporter.report(&UseCaseEvent::RunningCommand {
                 argv: cmd_args.clone(),
             });
-            Ok(d.docker_container_runner
-                .execute_command(&image, &docker_config, &cmd_args)?)
+            Ok(d.docker_container_runner.execute_command(
+                &image,
+                &docker_config,
+                &resolved_options,
+                &cmd_args,
+            )?)
         }
     }
 }
