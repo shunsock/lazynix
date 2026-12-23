@@ -9,8 +9,8 @@
 //! filesystem paths).
 
 use crate::definition::DockerContainerConfig;
-use crate::error::{DockerExecutionError, DockerImageBuildFailureDetail};
-use crate::values::{DockerImageReference, DockerWorkdirPath};
+use crate::error::{Diagnostic, DockerExecutionError, DockerImageBuildFailureDetail};
+use crate::values::{DockerImageReference, DockerVolumeName, DockerVolumeTargetPath, EnvVarName};
 
 /// Flake package attribute built by `nix build .#docker`.
 pub const DOCKER_FLAKE_PACKAGE_INSTALLABLE: &str = ".#docker";
@@ -23,9 +23,51 @@ pub const DOCKER_DEVSHELL_IMAGE_NAME: &str = "lazynix-docker-devshell";
 /// `nix build .#docker && docker load < result` usage.
 pub const DOCKER_DEVSHELL_DEFAULT_TAG: &str = "latest";
 
+/// Writable container `HOME` directory prepared inside the image for
+/// non-root container users (`docker.user: host` or non-zero `UID:GID`).
+pub const DOCKER_NON_ROOT_HOME_DIR: &str = "/home/lazynix";
+
 /// Length of the hash prefix in a Nix store entry basename
 /// (`/nix/store/<32-char-hash>-<name>`).
 const NIX_STORE_HASH_LEN: usize = 32;
+
+/// Concrete container user identity after resolving `docker.user: host`
+/// on the host OS.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ResolvedDockerUser {
+    /// Use the image default (`root`, `HOME=/root`).
+    #[default]
+    Root,
+    /// Pass `--user <uid>:<gid>`; when `uid != 0`, also set
+    /// `HOME=/home/lazynix` so tools have a writable home directory.
+    Numeric { uid: u32, gid: u32 },
+}
+
+/// Concrete volume or bind mount after resolving host paths and skipping
+/// absent optional bind mounts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResolvedDockerVolumeMount {
+    Volume {
+        source: DockerVolumeName,
+        target: DockerVolumeTargetPath,
+        readonly: bool,
+    },
+    Bind {
+        host_absolute_path: String,
+        target: DockerVolumeTargetPath,
+        readonly: bool,
+    },
+}
+
+/// Host-resolved Docker runtime options passed from the infrastructure
+/// boundary into [`build_docker_run_arguments`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ResolvedDockerRuntimeOptions {
+    pub user: ResolvedDockerUser,
+    pub volumes: Vec<ResolvedDockerVolumeMount>,
+    pub pass_env: Vec<EnvVarName>,
+    pub diagnostics: Vec<Diagnostic>,
+}
 
 /// Parsed result of `nix build .#docker --no-link --print-out-paths`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +97,7 @@ pub struct DockerRunInvocationPlan<'a> {
     pub host_workspace_absolute_path: &'a str,
     pub image_reference: &'a DockerImageReference,
     pub container_config: &'a DockerContainerConfig,
+    pub resolved_options: &'a ResolvedDockerRuntimeOptions,
     pub stdio_is_interactive_tty: bool,
     pub command_mode: DockerContainerCommandMode<'a>,
 }
@@ -199,35 +242,50 @@ pub fn classify_docker_info_failure(stderr: &str) -> DockerExecutionError {
     })
 }
 
-/// Formats a `docker run --mount` specification for bind-mounting the
-/// host workspace directory onto `container_workdir`, quoting the source
-/// field according to Go's `encoding/csv` rules when it contains `,` or
-/// `"`, and safely supporting `:` in host directory names.
+/// Formats a `docker run --mount` specification for bind-mounting a host
+/// absolute path onto `target`, quoting the source field according to
+/// Go's `encoding/csv` rules when it contains `,` or `"`, and safely
+/// supporting `:` in host directory names.
 fn format_docker_bind_mount_spec(
-    host_workspace_absolute_path: &str,
-    container_workdir: &DockerWorkdirPath,
+    host_absolute_path: &str,
+    target: &str,
+    readonly: bool,
 ) -> Result<String, DockerExecutionError> {
-    if !host_workspace_absolute_path.starts_with('/')
-        || host_workspace_absolute_path
+    if !host_absolute_path.starts_with('/')
+        || host_absolute_path
             .chars()
             .any(|c| matches!(c, '\0' | '\n' | '\r'))
     {
         return Err(DockerExecutionError::InvalidWorkspaceMountPath(
-            host_workspace_absolute_path.to_string(),
+            host_absolute_path.to_string(),
         ));
     }
 
-    let source_field = if host_workspace_absolute_path.contains([',', '"']) {
-        let escaped = host_workspace_absolute_path.replace('"', "\"\"");
+    let source_field = if host_absolute_path.contains([',', '"']) {
+        let escaped = host_absolute_path.replace('"', "\"\"");
         format!("\"source={escaped}\"")
     } else {
-        format!("source={host_workspace_absolute_path}")
+        format!("source={host_absolute_path}")
     };
 
+    let readonly_suffix = if readonly { ",readonly" } else { "" };
     Ok(format!(
-        "type=bind,{source_field},target={}",
-        container_workdir.as_str()
+        "type=bind,{source_field},target={target}{readonly_suffix}"
     ))
+}
+
+/// Formats a `docker run --mount` specification for a named Docker volume.
+fn format_docker_volume_mount_spec(
+    volume_name: &DockerVolumeName,
+    target: &DockerVolumeTargetPath,
+    readonly: bool,
+) -> String {
+    let readonly_suffix = if readonly { ",readonly" } else { "" };
+    format!(
+        "type=volume,source={},target={}{readonly_suffix}",
+        volume_name.as_str(),
+        target.as_str()
+    )
 }
 
 /// Builds the complete `docker` argv (starting with `"run"`) for the
@@ -236,8 +294,12 @@ pub fn build_docker_run_arguments(
     plan: &DockerRunInvocationPlan<'_>,
 ) -> Result<Vec<String>, DockerExecutionError> {
     let config = plan.container_config;
-    let bind_mount_spec =
-        format_docker_bind_mount_spec(plan.host_workspace_absolute_path, &config.workdir)?;
+    let resolved = plan.resolved_options;
+    let workspace_mount_spec = format_docker_bind_mount_spec(
+        plan.host_workspace_absolute_path,
+        config.workdir.as_str(),
+        config.readonly,
+    )?;
 
     let mut args = vec![
         "run".to_string(),
@@ -263,8 +325,39 @@ pub fn build_docker_run_arguments(
         args.push(port_mapping.as_str().to_string());
     }
 
+    if let ResolvedDockerUser::Numeric { uid, gid } = resolved.user {
+        args.push("--user".to_string());
+        args.push(format!("{uid}:{gid}"));
+        if uid != 0 {
+            args.push("-e".to_string());
+            args.push(format!("HOME={DOCKER_NON_ROOT_HOME_DIR}"));
+        }
+    }
+
+    for env_name in &resolved.pass_env {
+        args.push("-e".to_string());
+        args.push(env_name.as_str().to_string());
+    }
+
     args.push("--mount".to_string());
-    args.push(bind_mount_spec);
+    args.push(workspace_mount_spec);
+
+    for mount in &resolved.volumes {
+        let spec = match mount {
+            ResolvedDockerVolumeMount::Volume {
+                source,
+                target,
+                readonly,
+            } => format_docker_volume_mount_spec(source, target, *readonly),
+            ResolvedDockerVolumeMount::Bind {
+                host_absolute_path,
+                target,
+                readonly,
+            } => format_docker_bind_mount_spec(host_absolute_path, target.as_str(), *readonly)?,
+        };
+        args.push("--mount".to_string());
+        args.push(spec);
+    }
 
     args.push("-w".to_string());
     args.push(config.workdir.as_str().to_string());
@@ -418,23 +511,21 @@ mod tests {
     }
 
     #[test]
-    fn formats_bind_mount_supporting_colons_and_csv_quoting() {
-        let workdir: DockerWorkdirPath = "/workspace".parse().unwrap();
-
+    fn formats_bind_mount_supporting_colons_csv_quoting_and_readonly() {
         assert_eq!(
-            format_docker_bind_mount_spec("/Users/dev/app:v2", &workdir).unwrap(),
+            format_docker_bind_mount_spec("/Users/dev/app:v2", "/workspace", false).unwrap(),
             "type=bind,source=/Users/dev/app:v2,target=/workspace"
         );
         assert_eq!(
-            format_docker_bind_mount_spec("/Users/dev/a,b\"c", &workdir).unwrap(),
-            "type=bind,\"source=/Users/dev/a,b\"\"c\",target=/workspace"
+            format_docker_bind_mount_spec("/Users/dev/a,b\"c", "/workspace", true).unwrap(),
+            "type=bind,\"source=/Users/dev/a,b\"\"c\",target=/workspace,readonly"
         );
         assert!(matches!(
-            format_docker_bind_mount_spec("relative/path", &workdir),
+            format_docker_bind_mount_spec("relative/path", "/workspace", false),
             Err(DockerExecutionError::InvalidWorkspaceMountPath(_))
         ));
         assert!(matches!(
-            format_docker_bind_mount_spec("/bad\npath", &workdir),
+            format_docker_bind_mount_spec("/bad\npath", "/workspace", false),
             Err(DockerExecutionError::InvalidWorkspaceMountPath(_))
         ));
     }
@@ -452,6 +543,7 @@ ports:
 "#,
         )
         .unwrap();
+        let resolved = ResolvedDockerRuntimeOptions::default();
         let image: DockerImageReference = "lazynix-docker-devshell:hash123".parse().unwrap();
         let cmd = vec!["pytest".to_string(), "-q".to_string()];
 
@@ -459,6 +551,7 @@ ports:
             host_workspace_absolute_path: "/Users/dev/project:v1",
             image_reference: &image,
             container_config: &config,
+            resolved_options: &resolved,
             stdio_is_interactive_tty: false,
             command_mode: DockerContainerCommandMode::DirectCommand(&cmd),
         })
@@ -489,14 +582,109 @@ ports:
     }
 
     #[test]
+    fn builds_docker_run_arguments_with_readonly_user_pass_env_and_volumes() {
+        let config: DockerContainerConfig = serde_yaml::from_str(
+            r#"
+workdir: /workspace
+readonly: true
+user: host
+"#,
+        )
+        .unwrap();
+        let resolved = ResolvedDockerRuntimeOptions {
+            user: ResolvedDockerUser::Numeric {
+                uid: 1000,
+                gid: 1000,
+            },
+            pass_env: vec!["GITHUB_TOKEN".parse().unwrap()],
+            volumes: vec![
+                ResolvedDockerVolumeMount::Volume {
+                    source: "poc-uv-cache".parse().unwrap(),
+                    target: "/home/lazynix/.cache/uv".parse().unwrap(),
+                    readonly: false,
+                },
+                ResolvedDockerVolumeMount::Bind {
+                    host_absolute_path: "/Users/dev/.gitconfig".to_string(),
+                    target: "/home/lazynix/.gitconfig".parse().unwrap(),
+                    readonly: true,
+                },
+            ],
+            diagnostics: Vec::new(),
+        };
+        let image: DockerImageReference = "lazynix-docker-devshell:hash123".parse().unwrap();
+
+        let args = build_docker_run_arguments(&DockerRunInvocationPlan {
+            host_workspace_absolute_path: "/repo",
+            image_reference: &image,
+            container_config: &config,
+            resolved_options: &resolved,
+            stdio_is_interactive_tty: false,
+            command_mode: DockerContainerCommandMode::InteractiveShell,
+        })
+        .unwrap();
+
+        assert_eq!(
+            args,
+            vec![
+                "run",
+                "--rm",
+                "--init",
+                "-i",
+                "--network",
+                "bridge",
+                "--user",
+                "1000:1000",
+                "-e",
+                "HOME=/home/lazynix",
+                "-e",
+                "GITHUB_TOKEN",
+                "--mount",
+                "type=bind,source=/repo,target=/workspace,readonly",
+                "--mount",
+                "type=volume,source=poc-uv-cache,target=/home/lazynix/.cache/uv",
+                "--mount",
+                "type=bind,source=/Users/dev/.gitconfig,target=/home/lazynix/.gitconfig,readonly",
+                "-w",
+                "/workspace",
+                "lazynix-docker-devshell:hash123",
+            ]
+        );
+    }
+
+    #[test]
+    fn numeric_root_user_passes_user_flag_without_overriding_home() {
+        let config = DockerContainerConfig::default();
+        let resolved = ResolvedDockerRuntimeOptions {
+            user: ResolvedDockerUser::Numeric { uid: 0, gid: 0 },
+            ..ResolvedDockerRuntimeOptions::default()
+        };
+        let image: DockerImageReference = "lazynix-docker-devshell:hash123".parse().unwrap();
+
+        let args = build_docker_run_arguments(&DockerRunInvocationPlan {
+            host_workspace_absolute_path: "/repo",
+            image_reference: &image,
+            container_config: &config,
+            resolved_options: &resolved,
+            stdio_is_interactive_tty: false,
+            command_mode: DockerContainerCommandMode::InteractiveShell,
+        })
+        .unwrap();
+
+        assert!(args.windows(2).any(|w| w == ["--user", "0:0"]));
+        assert!(!args.iter().any(|a| a.starts_with("HOME=")));
+    }
+
+    #[test]
     fn builds_docker_run_arguments_for_interactive_shell_test_and_task() {
         let config = DockerContainerConfig::default();
+        let resolved = ResolvedDockerRuntimeOptions::default();
         let image: DockerImageReference = "lazynix-docker-devshell:hash123".parse().unwrap();
 
         let shell_args = build_docker_run_arguments(&DockerRunInvocationPlan {
             host_workspace_absolute_path: "/repo",
             image_reference: &image,
             container_config: &config,
+            resolved_options: &resolved,
             stdio_is_interactive_tty: true,
             command_mode: DockerContainerCommandMode::InteractiveShell,
         })
@@ -513,6 +701,7 @@ ports:
             host_workspace_absolute_path: "/repo",
             image_reference: &image,
             container_config: &config,
+            resolved_options: &resolved,
             stdio_is_interactive_tty: false,
             command_mode: DockerContainerCommandMode::TestSuite,
         })
@@ -529,6 +718,7 @@ ports:
             host_workspace_absolute_path: "/repo",
             image_reference: &image,
             container_config: &config,
+            resolved_options: &resolved,
             stdio_is_interactive_tty: false,
             command_mode: DockerContainerCommandMode::SequentialTask(&task_commands),
         })

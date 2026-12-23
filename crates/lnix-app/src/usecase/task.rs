@@ -11,7 +11,10 @@ use lnix_domain::{
 use crate::deps::Deps;
 use crate::error::ApplicationError;
 use crate::event::UseCaseEvent;
-use crate::runtime::{emit_docker_runtime_diagnostics, prepare_docker_image_with_events};
+use crate::runtime::{
+    emit_docker_runtime_diagnostics, prepare_docker_image_with_events,
+    resolve_docker_runtime_options_with_events,
+};
 
 /// Runs the task named by `task_name`, or — when `task_name` is
 /// `None` — lists the tasks declared in `lazynix.yaml` and returns.
@@ -106,6 +109,7 @@ fn run_named_task(
         }
         DevShellRuntime::Docker => {
             emit_docker_runtime_diagnostics(d, &config);
+            let resolved_options = resolve_docker_runtime_options_with_events(d, &docker_config)?;
             let image = prepare_docker_image_with_events(d)?;
             d.reporter.report(&UseCaseEvent::RunningTask {
                 name: task_name,
@@ -114,6 +118,7 @@ fn run_named_task(
             Ok(d.docker_container_runner.execute_sequential_task(
                 &image,
                 &docker_config,
+                &resolved_options,
                 &commands,
             )?)
         }

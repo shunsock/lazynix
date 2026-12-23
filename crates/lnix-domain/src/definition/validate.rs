@@ -1,4 +1,7 @@
+use std::collections::HashSet;
+
 use crate::definition::dev_shell::DevShellDefinition;
+use crate::definition::docker::DockerVolumeMount;
 use crate::error::{Diagnostic, PinnedNameCollision, ValidationError};
 use crate::service::flake::pinned::{binding_name, input_name};
 
@@ -43,6 +46,8 @@ pub fn validate_config(config: &DevShellDefinition) -> Result<Vec<Diagnostic>, V
 
     let package = &config.dev_shell.package;
     reject_duplicate_package_names(package)?;
+    reject_conflicting_docker_volumes(config)?;
+    reject_reserved_docker_pass_env(config)?;
 
     let mut diagnostics = Vec::new();
     let has_no_packages =
@@ -98,6 +103,63 @@ fn reject_duplicate_package_names(package: &crate::Package) -> Result<(), Valida
     }
 }
 
+/// Rejects `docker.volumes` entries that target `docker.workdir` (which
+/// is already bound to the project workspace) or duplicate another
+/// entry's `target`.
+fn reject_conflicting_docker_volumes(config: &DevShellDefinition) -> Result<(), ValidationError> {
+    let Some(docker) = &config.dev_shell.docker else {
+        return Ok(());
+    };
+    let workdir = docker.workdir.as_str();
+    let mut seen_targets = HashSet::new();
+
+    for mount in &docker.volumes {
+        let target = mount.target().as_str();
+        if target == workdir {
+            return Err(ValidationError::DockerVolumeTargetConflictsWithWorkdir(
+                target.to_string(),
+            ));
+        }
+        if !seen_targets.insert(target) {
+            return Err(ValidationError::DuplicateDockerVolumeTarget(
+                target.to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Container environment variables owned by the image or by LazyNix's
+/// `docker run` invocation. Forwarding the host value would break the
+/// container: `-e NAME` from `passEnv` follows LazyNix's own `-e` flags
+/// and overrides them, and host values of `PATH` / `*_SSL_CERT_FILE`
+/// point at paths that do not exist inside the image.
+const RESERVED_DOCKER_PASS_ENV_NAMES: &[&str] = &[
+    "HOME",
+    "PATH",
+    "SSL_CERT_FILE",
+    "NIX_SSL_CERT_FILE",
+    "LAZYNIX_TEST_MODE",
+];
+
+/// Rejects `docker.passEnv` entries listed in
+/// [`RESERVED_DOCKER_PASS_ENV_NAMES`].
+fn reject_reserved_docker_pass_env(config: &DevShellDefinition) -> Result<(), ValidationError> {
+    let Some(docker) = &config.dev_shell.docker else {
+        return Ok(());
+    };
+    match docker
+        .pass_env
+        .iter()
+        .find(|name| RESERVED_DOCKER_PASS_ENV_NAMES.contains(&name.as_str()))
+    {
+        Some(reserved) => Err(ValidationError::ReservedDockerPassEnv(
+            reserved.as_str().to_string(),
+        )),
+        None => Ok(()),
+    }
+}
+
 /// Finds `env.dotenv` and `shellAlias` entries that escape the project
 /// workspace (`/` absolute paths, `~` / `$HOME` references, or relative
 /// paths traversing above the workspace root via `..`) and therefore
@@ -143,6 +205,34 @@ pub fn diagnose_docker_discarded_port_mappings(config: &DevShellDefinition) -> V
             .map(|port| port.as_str().to_string())
             .collect(),
     }]
+}
+
+/// Finds `docker.volumes` bind mounts whose host `source` points outside
+/// the project workspace (`/` absolute paths, `~`/`~/` home references,
+/// or `..` traversal) so the user receives a security and portability
+/// warning before entering the container.
+pub fn diagnose_docker_host_bind_mounts(config: &DevShellDefinition) -> Vec<Diagnostic> {
+    let Some(docker) = &config.dev_shell.docker else {
+        return Vec::new();
+    };
+    let mut diagnostics = Vec::new();
+    for mount in &docker.volumes {
+        if let DockerVolumeMount::Bind {
+            source,
+            target,
+            readonly,
+            ..
+        } = mount
+            && path_escapes_project_workspace(source.as_str())
+        {
+            diagnostics.push(Diagnostic::DockerBindMountOutsideWorkspace {
+                source: source.as_str().to_string(),
+                target: target.as_str().to_string(),
+                readonly: *readonly,
+            });
+        }
+    }
+    diagnostics
 }
 
 fn path_escapes_project_workspace(path: &str) -> bool {
@@ -533,6 +623,127 @@ devShell:
             vec![Diagnostic::DockerUnmountedDotenvPath(
                 "~/.secrets.env".to_string()
             )]
+        );
+    }
+
+    #[test]
+    fn rejects_docker_volume_target_conflicting_with_workdir() {
+        let yaml = r#"
+devShell:
+  docker:
+    workdir: /app
+    volumes:
+      - type: volume
+        source: cache
+        target: /app
+  package:
+    stable:
+      - name: bash
+"#;
+        let config = parse(yaml);
+        assert_rejects(
+            &config,
+            ValidationError::DockerVolumeTargetConflictsWithWorkdir("/app".to_string()),
+        );
+    }
+
+    #[test]
+    fn rejects_reserved_docker_pass_env_names() {
+        for reserved in [
+            "HOME",
+            "PATH",
+            "SSL_CERT_FILE",
+            "NIX_SSL_CERT_FILE",
+            "LAZYNIX_TEST_MODE",
+        ] {
+            let yaml = format!(
+                "devShell:\n  docker:\n    passEnv:\n      - GITHUB_TOKEN\n      - {reserved}\n  package:\n    stable:\n      - name: bash\n"
+            );
+            let config = parse(&yaml);
+            assert_rejects(
+                &config,
+                ValidationError::ReservedDockerPassEnv(reserved.to_string()),
+            );
+        }
+    }
+
+    #[test]
+    fn accepts_non_reserved_docker_pass_env_names() {
+        let config = parse(
+            "devShell:\n  docker:\n    passEnv:\n      - GITHUB_TOKEN\n      - HOMEBREW_PREFIX\n  package:\n    stable:\n      - name: bash\n",
+        );
+        assert_valid(&config);
+    }
+
+    #[test]
+    fn rejects_duplicate_docker_volume_targets() {
+        let yaml = r#"
+devShell:
+  docker:
+    volumes:
+      - type: volume
+        source: cache-a
+        target: /data
+      - type: bind
+        source: ./local
+        target: /data
+  package:
+    stable:
+      - name: bash
+"#;
+        let config = parse(yaml);
+        assert_rejects(
+            &config,
+            ValidationError::DuplicateDockerVolumeTarget("/data".to_string()),
+        );
+    }
+
+    #[test]
+    fn diagnoses_host_bind_mounts_outside_workspace_and_ignores_workspace_or_named_volumes() {
+        let yaml = r#"
+devShell:
+  docker:
+    volumes:
+      - type: volume
+        source: uv-cache
+        target: /home/lazynix/.cache/uv
+      - type: bind
+        source: ./local-data
+        target: /data/local
+      - type: bind
+        source: ~/.gitconfig
+        target: /home/lazynix/.gitconfig
+        readonly: true
+      - type: bind
+        source: /opt/datasets
+        target: /data/shared
+      - type: bind
+        source: ../sibling
+        target: /data/sibling
+  package:
+    stable:
+      - name: bash
+"#;
+        let config = parse(yaml);
+        assert_eq!(
+            diagnose_docker_host_bind_mounts(&config),
+            vec![
+                Diagnostic::DockerBindMountOutsideWorkspace {
+                    source: "~/.gitconfig".to_string(),
+                    target: "/home/lazynix/.gitconfig".to_string(),
+                    readonly: true,
+                },
+                Diagnostic::DockerBindMountOutsideWorkspace {
+                    source: "/opt/datasets".to_string(),
+                    target: "/data/shared".to_string(),
+                    readonly: false,
+                },
+                Diagnostic::DockerBindMountOutsideWorkspace {
+                    source: "../sibling".to_string(),
+                    target: "/data/sibling".to_string(),
+                    readonly: false,
+                },
+            ]
         );
     }
 }

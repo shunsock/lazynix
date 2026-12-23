@@ -6,7 +6,10 @@ use crate::deps::Deps;
 use crate::error::ApplicationError;
 use crate::event::UseCaseEvent;
 use crate::pipeline;
-use crate::runtime::{emit_docker_runtime_diagnostics, prepare_docker_image_with_events};
+use crate::runtime::{
+    emit_docker_runtime_diagnostics, prepare_docker_image_with_events,
+    resolve_docker_runtime_options_with_events,
+};
 
 /// Renders `flake.nix`, optionally updates the lock, and enters either
 /// `nix develop` or an isolated Docker DevShell container.
@@ -29,11 +32,15 @@ pub fn develop(
         }
         DevShellRuntime::Docker => {
             emit_docker_runtime_diagnostics(d, &loaded.config);
-            let image = prepare_docker_image_with_events(d)?;
             let docker_config = loaded.config.dev_shell.effective_docker_config();
+            let resolved_options = resolve_docker_runtime_options_with_events(d, &docker_config)?;
+            let image = prepare_docker_image_with_events(d)?;
             d.reporter.report(&UseCaseEvent::EnteringDockerDevelopShell);
-            d.docker_container_runner
-                .enter_interactive_shell(&image, &docker_config)?;
+            d.docker_container_runner.enter_interactive_shell(
+                &image,
+                &docker_config,
+                &resolved_options,
+            )?;
         }
     }
     Ok(0)
@@ -275,6 +282,62 @@ mod tests {
                 DockerExecutionError::DockerCliNotFound
             ))
         ));
+        assert_eq!(m.docker_container_runner.enter_shell_calls(), 0);
+    }
+
+    #[test]
+    fn docker_runtime_warns_for_host_bind_mount_outside_workspace_and_missing_pass_env() {
+        let m = Mocks::with_config(config_from_yaml(
+            r#"
+devShell:
+  runtime: docker
+  docker:
+    passEnv:
+      - MISSING_SECRET
+    volumes:
+      - type: bind
+        source: ~/.gitconfig
+        target: /home/lazynix/.gitconfig
+        readonly: true
+        optional: true
+  package:
+    stable:
+      - name: bash
+"#,
+        ))
+        .with_docker_resolve_diagnostics(vec![
+            lnix_domain::Diagnostic::DockerMissingPassEnv("MISSING_SECRET".to_string()),
+        ]);
+
+        let code = develop(&m.deps(), false, None).unwrap();
+
+        assert_eq!(code, 0);
+        assert!(m.reporter.events().iter().any(|e| matches!(
+            e,
+            UseCaseEvent::ConfigDiagnostic(msg) if msg.contains("~/.gitconfig")
+        )));
+        assert!(m.reporter.events().iter().any(|e| matches!(
+            e,
+            UseCaseEvent::ConfigDiagnostic(msg) if msg.contains("MISSING_SECRET")
+        )));
+    }
+
+    #[test]
+    fn docker_resolve_options_failure_short_circuits_before_preparing_image() {
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  runtime: docker\n  package:\n    stable:\n      - name: bash\n",
+        ))
+        .with_failing_docker_resolve_options();
+
+        let result = develop(&m.deps(), false, None);
+
+        assert!(matches!(
+            result,
+            Err(ApplicationError::Docker(
+                DockerExecutionError::BindMountSourceNotFound { .. }
+            ))
+        ));
+        assert_eq!(m.docker_container_runner.prepare_calls(), 0);
         assert_eq!(m.docker_container_runner.enter_shell_calls(), 0);
     }
 }

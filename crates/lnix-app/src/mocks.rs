@@ -15,8 +15,9 @@ use lnix_domain::interface::persistence::{
     PinnedResolutions, ProjectScaffolder,
 };
 use lnix_domain::{
-    ConfigError, DevShellDefinition, DockerContainerConfig, DockerExecutionError,
-    DockerImageReference, FlakeError, NixError, PackageName, PackageVersion, Settings,
+    ConfigError, DevShellDefinition, Diagnostic, DockerContainerConfig, DockerExecutionError,
+    DockerImageReference, FlakeError, NixError, PackageName, PackageVersion,
+    ResolvedDockerRuntimeOptions, Settings,
 };
 
 use crate::deps::Deps;
@@ -210,10 +211,28 @@ pub(crate) struct FakeDockerContainerRunner {
     executed_command_args: RefCell<Option<Vec<String>>>,
     executed_task_commands: RefCell<Option<Vec<String>>>,
     fail_prepare_missing_cli: bool,
+    fail_resolve_missing_bind_source: bool,
+    resolve_diagnostics: Vec<Diagnostic>,
     configured_exit_code: i32,
 }
 
 impl DockerContainerRunner for FakeDockerContainerRunner {
+    fn resolve_runtime_options(
+        &self,
+        _docker_config: &DockerContainerConfig,
+    ) -> Result<ResolvedDockerRuntimeOptions, DockerExecutionError> {
+        if self.fail_resolve_missing_bind_source {
+            return Err(DockerExecutionError::BindMountSourceNotFound {
+                host_source: "./missing".to_string(),
+                resolved_path: "/repo/missing".to_string(),
+            });
+        }
+        Ok(ResolvedDockerRuntimeOptions {
+            diagnostics: self.resolve_diagnostics.clone(),
+            ..ResolvedDockerRuntimeOptions::default()
+        })
+    }
+
     fn prepare_dev_shell_image(&self) -> Result<DockerImageReference, DockerExecutionError> {
         *self.prepare_calls.borrow_mut() += 1;
         if self.fail_prepare_missing_cli {
@@ -228,6 +247,7 @@ impl DockerContainerRunner for FakeDockerContainerRunner {
         &self,
         _image: &DockerImageReference,
         docker_config: &DockerContainerConfig,
+        _resolved_options: &ResolvedDockerRuntimeOptions,
     ) -> Result<(), DockerExecutionError> {
         *self.enter_shell_calls.borrow_mut() += 1;
         *self.last_docker_config.borrow_mut() = Some(docker_config.clone());
@@ -244,6 +264,7 @@ impl DockerContainerRunner for FakeDockerContainerRunner {
         &self,
         _image: &DockerImageReference,
         docker_config: &DockerContainerConfig,
+        _resolved_options: &ResolvedDockerRuntimeOptions,
         command_args: &[String],
     ) -> Result<i32, DockerExecutionError> {
         *self.last_docker_config.borrow_mut() = Some(docker_config.clone());
@@ -255,6 +276,7 @@ impl DockerContainerRunner for FakeDockerContainerRunner {
         &self,
         _image: &DockerImageReference,
         docker_config: &DockerContainerConfig,
+        _resolved_options: &ResolvedDockerRuntimeOptions,
     ) -> Result<i32, DockerExecutionError> {
         *self.test_suite_calls.borrow_mut() += 1;
         *self.last_docker_config.borrow_mut() = Some(docker_config.clone());
@@ -265,6 +287,7 @@ impl DockerContainerRunner for FakeDockerContainerRunner {
         &self,
         _image: &DockerImageReference,
         docker_config: &DockerContainerConfig,
+        _resolved_options: &ResolvedDockerRuntimeOptions,
         task_commands: &[String],
     ) -> Result<i32, DockerExecutionError> {
         *self.last_docker_config.borrow_mut() = Some(docker_config.clone());
@@ -562,6 +585,17 @@ impl Mocks {
 
     pub(crate) fn with_failing_docker_prepare(mut self) -> Self {
         self.docker_container_runner.fail_prepare_missing_cli = true;
+        self
+    }
+
+    pub(crate) fn with_failing_docker_resolve_options(mut self) -> Self {
+        self.docker_container_runner
+            .fail_resolve_missing_bind_source = true;
+        self
+    }
+
+    pub(crate) fn with_docker_resolve_diagnostics(mut self, diagnostics: Vec<Diagnostic>) -> Self {
+        self.docker_container_runner.resolve_diagnostics = diagnostics;
         self
     }
 

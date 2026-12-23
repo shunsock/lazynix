@@ -6,7 +6,10 @@ use crate::deps::Deps;
 use crate::error::ApplicationError;
 use crate::event::UseCaseEvent;
 use crate::pipeline;
-use crate::runtime::{emit_docker_runtime_diagnostics, prepare_docker_image_with_events};
+use crate::runtime::{
+    emit_docker_runtime_diagnostics, prepare_docker_image_with_events,
+    resolve_docker_runtime_options_with_events,
+};
 
 /// Renders `flake.nix` and runs the test commands in `nix develop` or
 /// an isolated Docker container.
@@ -36,11 +39,15 @@ pub fn test(
         }
         DevShellRuntime::Docker => {
             emit_docker_runtime_diagnostics(d, &loaded.config);
-            let image = prepare_docker_image_with_events(d)?;
             let docker_config = loaded.config.dev_shell.effective_docker_config();
+            let resolved_options = resolve_docker_runtime_options_with_events(d, &docker_config)?;
+            let image = prepare_docker_image_with_events(d)?;
             d.reporter.report(&UseCaseEvent::EnteringTestRun);
-            Ok(d.docker_container_runner
-                .execute_test_suite(&image, &docker_config)?)
+            Ok(d.docker_container_runner.execute_test_suite(
+                &image,
+                &docker_config,
+                &resolved_options,
+            )?)
         }
     }
 }

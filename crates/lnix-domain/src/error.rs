@@ -71,6 +71,26 @@ pub enum ParseError {
         "Invalid Docker image reference: '{0}'. Expected a non-empty image reference or ID without whitespace or a leading '-'"
     )]
     InvalidDockerImageReference(String),
+
+    #[error(
+        "Invalid Docker container user: '{0}'. Expected 'root', 'host', or numeric 'UID:GID' (e.g. '1000:1000')"
+    )]
+    InvalidDockerUser(String),
+
+    #[error(
+        "Invalid Docker volume name: '{0}'. Volume names must start with an ASCII alphanumeric character and contain only ASCII alphanumerics, '_', '.', or '-'"
+    )]
+    InvalidDockerVolumeName(String),
+
+    #[error(
+        "Invalid Docker volume target path: '{0}'. Target must be a normalized absolute path (e.g. '/home/lazynix/.cache/uv'), contain only ASCII alphanumerics, '/', '_', '-', '.', and must not target '/' or reserved system directories ('/nix', '/bin', '/sbin', '/usr', '/proc', '/sys', '/dev', '/lib', '/lib64', or '/etc' itself)"
+    )]
+    InvalidDockerVolumeTargetPath(String),
+
+    #[error(
+        "Invalid Docker bind mount source path: '{0}'. Source path must be non-empty, must not contain NUL or newline characters, and must not start with '$' (environment variables are not expanded; use '~/' for the home directory)"
+    )]
+    InvalidDockerBindSourcePath(String),
 }
 
 /// Raised by [`crate::validate_config`] for constraints that span
@@ -114,6 +134,21 @@ pub enum ValidationError {
         name: String,
         occurrences: Vec<String>,
     },
+
+    #[error(
+        "Duplicate Docker volume mount target '{0}'. Each mount in docker.volumes must target a distinct container path"
+    )]
+    DuplicateDockerVolumeTarget(String),
+
+    #[error(
+        "Docker volume mount target '{0}' conflicts with docker.workdir; the project workspace is already mounted at docker.workdir"
+    )]
+    DockerVolumeTargetConflictsWithWorkdir(String),
+
+    #[error(
+        "Environment variable '{0}' cannot be listed in docker.passEnv because LazyNix or the Docker image already sets it inside the container (reserved: HOME, PATH, SSL_CERT_FILE, NIX_SSL_CERT_FILE, LAZYNIX_TEST_MODE)"
+    )]
+    ReservedDockerPassEnv(String),
 }
 
 /// The two pinned `(name, version)` pairs that encoded to the same flake
@@ -148,6 +183,21 @@ pub enum Diagnostic {
     /// `docker.ports` is configured but `docker.network` is a mode in
     /// which Docker discards port publishing (`none` or `host`).
     DockerPortsDiscardedByNetworkMode { network: String, ports: Vec<String> },
+    /// A `docker.volumes` bind mount points outside the project
+    /// workspace (`/` absolute path, `~`/`~/` home reference, or `..`
+    /// traversal), relaxing container isolation and introducing
+    /// host-machine coupling.
+    DockerBindMountOutsideWorkspace {
+        source: String,
+        target: String,
+        readonly: bool,
+    },
+    /// An environment variable listed in `docker.passEnv` is not set
+    /// on the host and will be skipped.
+    DockerMissingPassEnv(String),
+    /// An optional `docker.volumes` bind mount source does not exist on
+    /// the host and will be skipped.
+    DockerOptionalBindMountSkipped { source: String, target: String },
 }
 
 impl std::fmt::Display for Diagnostic {
@@ -166,6 +216,30 @@ impl std::fmt::Display for Diagnostic {
                 f,
                 "docker.ports ({}) has no effect because docker.network is '{network}'; Docker discards published ports in this mode",
                 ports.join(", ")
+            ),
+            Diagnostic::DockerBindMountOutsideWorkspace {
+                source,
+                target,
+                readonly: false,
+            } => write!(
+                f,
+                "Docker bind mount '{source}' -> '{target}' mounts a host path outside the project workspace as read-write, relaxing container isolation and adding host-machine coupling; set 'readonly: true' if write access is not required"
+            ),
+            Diagnostic::DockerBindMountOutsideWorkspace {
+                source,
+                target,
+                readonly: true,
+            } => write!(
+                f,
+                "Docker bind mount '{source}' -> '{target}' mounts a host path outside the project workspace, relaxing container isolation and adding host-machine coupling"
+            ),
+            Diagnostic::DockerMissingPassEnv(name) => write!(
+                f,
+                "Environment variable '{name}' listed in docker.passEnv is not set on the host and will be skipped"
+            ),
+            Diagnostic::DockerOptionalBindMountSkipped { source, target } => write!(
+                f,
+                "Optional Docker bind mount source '{source}' (target '{target}') does not exist on the host and will be skipped"
             ),
         }
     }
@@ -293,6 +367,27 @@ pub enum DockerExecutionError {
         "Project workspace path '{0}' cannot be safely bind-mounted into Docker (must be valid UTF-8 without newline or NUL characters)"
     )]
     InvalidWorkspaceMountPath(String),
+
+    #[error(
+        "Docker bind mount source '{host_source}' (resolved to '{resolved_path}') does not exist on the host; create it or set 'optional: true'"
+    )]
+    BindMountSourceNotFound {
+        host_source: String,
+        resolved_path: String,
+    },
+
+    #[error("Failed to resolve Docker bind mount source '{host_source}': {detail}")]
+    BindMountResolutionFailed { host_source: String, detail: String },
+
+    #[error(
+        "Cannot expand '~' in Docker bind mount source '{0}' because the HOME environment variable is not set"
+    )]
+    HomeDirectoryNotSet(String),
+
+    #[error(
+        "docker.user: 'host' is only supported on Unix hosts; specify an explicit numeric 'UID:GID' or 'root' instead"
+    )]
+    HostUserResolutionUnsupported,
 
     #[error("Failed to execute subprocess for Docker runtime: {0}")]
     SubprocessSpawnFailed(#[from] std::io::Error),

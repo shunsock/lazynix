@@ -5,8 +5,8 @@
 //! (which owns *how* the file is written).
 
 use lnix_domain::{
-    DevShellDefinition, DockerContainerConfig, DockerTargetArch, Env, PinnedPackageEntry,
-    render_flake,
+    DevShellDefinition, DockerContainerConfig, DockerContainerUser, DockerTargetArch, Env,
+    PinnedPackageEntry, render_flake,
 };
 
 const YAML_TEMPLATE: &str = include_str!("../templates/lazynix.yaml.template");
@@ -103,7 +103,11 @@ fn yaml_template_documents_valid_docker_configuration() {
     assert_eq!(parsed.arch, Some(DockerTargetArch::X86_64));
     assert_eq!(parsed.workdir.as_str(), "/workspace");
     assert_eq!(parsed.network.as_str(), "bridge");
+    assert!(!parsed.readonly);
+    assert_eq!(parsed.user, DockerContainerUser::Host);
     assert_eq!(parsed.ports.len(), 1);
+    assert_eq!(parsed.pass_env.len(), 1);
+    assert_eq!(parsed.volumes.len(), 2);
 }
 
 #[test]

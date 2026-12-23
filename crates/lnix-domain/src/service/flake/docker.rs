@@ -5,8 +5,13 @@
 //! remain globally unambiguous inside `flake.nix` and never collide with
 //! `FlakeReader`'s `pinnedPkgs-*` cache-recovery prefix.
 
-use crate::service::docker_runtime::{DOCKER_DEVSHELL_DEFAULT_TAG, DOCKER_DEVSHELL_IMAGE_NAME};
-use crate::{DevShellDefinition, PackageEntry, PackageName, PackageVersion, PinnedPackageEntry};
+use crate::service::docker_runtime::{
+    DOCKER_DEVSHELL_DEFAULT_TAG, DOCKER_DEVSHELL_IMAGE_NAME, DOCKER_NON_ROOT_HOME_DIR,
+};
+use crate::{
+    DevShellDefinition, DockerVolumeMount, PackageEntry, PackageName, PackageVersion,
+    PinnedPackageEntry,
+};
 
 use super::pinned::{binding_name, input_name, replace_dots_with_hyphens};
 use super::shell_hook::SHARED_SHELL_HOOK_SCRIPT_BINDING;
@@ -117,6 +122,15 @@ pub(super) fn render_docker_let_bindings(
           '';
           text = ''
             #!${{{DOCKER_STABLE_PACKAGES_BINDING}.bashInteractive}}/bin/bash
+            lazynix_docker_uid=$(${{{DOCKER_STABLE_PACKAGES_BINDING}.coreutils}}/bin/id -u)
+            lazynix_docker_gid=$(${{{DOCKER_STABLE_PACKAGES_BINDING}.coreutils}}/bin/id -g)
+            if [ -w /etc/passwd ] && ! ${{{DOCKER_STABLE_PACKAGES_BINDING}.gnugrep}}/bin/grep -q "^[^:]*:[^:]*:''${{lazynix_docker_uid}}:" /etc/passwd 2>/dev/null; then
+              printf 'lazynix:x:%s:%s:LazyNix User:%s:/bin/bash\n' "$lazynix_docker_uid" "$lazynix_docker_gid" "''${{HOME:-{DOCKER_NON_ROOT_HOME_DIR}}}" >> /etc/passwd 2>/dev/null || true
+            fi
+            if [ -w /etc/group ] && ! ${{{DOCKER_STABLE_PACKAGES_BINDING}.gnugrep}}/bin/grep -q "^[^:]*:[^:]*:''${{lazynix_docker_gid}}:" /etc/group 2>/dev/null; then
+              printf 'lazynix:x:%s:\n' "$lazynix_docker_gid" >> /etc/group 2>/dev/null || true
+            fi
+            unset lazynix_docker_uid lazynix_docker_gid
             if [ "$#" -eq 0 ]; then
               exec ${{{DOCKER_STABLE_PACKAGES_BINDING}.bashInteractive}}/bin/bash --rcfile ${{{DOCKER_INIT_SCRIPT_BINDING}}} -i
             else
@@ -216,6 +230,52 @@ fn render_docker_contents(
     all_sections.join("\n")
 }
 
+/// Returns image-relative directories (parents first, deduplicated) that
+/// must exist in the image as world-writable mount points for
+/// `docker.volumes`.
+///
+/// Docker creates missing mount points (and their missing parents) as
+/// `root:root 0755`, and seeds a fresh named volume with the ownership
+/// and mode of the image directory it is mounted over. Pre-creating them
+/// with `1777` therefore keeps both the volume and sibling paths such as
+/// `~/.cache/<other-tool>` writable for non-root `docker.user` values.
+/// A `type: bind` target itself is excluded because it may be a file
+/// (e.g. `~/.gitconfig`); only its parents are pre-created.
+fn writable_mount_point_directories(volumes: &[DockerVolumeMount]) -> Vec<String> {
+    let mut directories: Vec<String> = Vec::new();
+    for mount in volumes {
+        let segments: Vec<&str> = mount
+            .target()
+            .as_str()
+            .trim_start_matches('/')
+            .split('/')
+            .collect();
+        let depth = match mount {
+            DockerVolumeMount::Volume { .. } => segments.len(),
+            DockerVolumeMount::Bind { .. } => segments.len() - 1,
+        };
+        for end in 1..=depth {
+            let directory = segments[..end].join("/");
+            if !directories.contains(&directory) {
+                directories.push(directory);
+            }
+        }
+    }
+    directories
+}
+
+/// Renders `extraCommands` lines creating [`writable_mount_point_directories`]
+/// with mode `1777`, leaving directories that already exist in the image
+/// (e.g. `etc`, `root`, `home/lazynix`) untouched.
+fn render_writable_mount_point_commands(volumes: &[DockerVolumeMount]) -> String {
+    writable_mount_point_directories(volumes)
+        .into_iter()
+        .map(|directory| {
+            format!("\n            [ -d ./{directory} ] || mkdir -m 1777 -- ./{directory}")
+        })
+        .collect()
+}
+
 /// Renders the `packages.docker` attribute inside `eachDefaultSystem`.
 ///
 /// Image assembly (`dockerTools.buildLayeredImage`), static helper files
@@ -233,6 +293,9 @@ pub(super) fn render_docker_package_output(
     let contents = render_docker_contents(config, resolved_pinned);
     let workdir = docker_config.workdir.as_str();
 
+    let non_root_home_rel = DOCKER_NON_ROOT_HOME_DIR.trim_start_matches('/');
+    let mount_point_commands = render_writable_mount_point_commands(&docker_config.volumes);
+
     format!(
         r#"        packages.docker = {HOST_STABLE_PACKAGES_BINDING}.dockerTools.buildLayeredImage {{
           name = "{DOCKER_DEVSHELL_IMAGE_NAME}";
@@ -244,6 +307,12 @@ pub(super) fn render_docker_package_output(
           extraCommands = ''
             mkdir -p -m 1777 tmp
             mkdir -p -m 0700 root
+            mkdir -p -m 1777 {non_root_home_rel}
+            mkdir -p -m 0755 etc
+            rm -f etc/passwd etc/group
+            cat ${{{HOST_STABLE_PACKAGES_BINDING}.dockerTools.fakeNss}}/etc/passwd > etc/passwd
+            cat ${{{HOST_STABLE_PACKAGES_BINDING}.dockerTools.fakeNss}}/etc/group > etc/group
+            chmod 0666 etc/passwd etc/group{mount_point_commands}
           '';
           config = {{
             Entrypoint = [ "${{{DOCKER_ENTRYPOINT_BINDING}}}/bin/lazynix-docker-entrypoint" ];
@@ -289,6 +358,12 @@ mod tests {
         ));
         assert!(bindings.contains("lazynixDockerEntrypoint = stablePackages.writeTextFile {"));
         assert!(bindings.contains("#!${lazynixDockerStablePackages.bashInteractive}/bin/bash"));
+        assert!(
+            bindings.contains(
+                "lazynix_docker_uid=$(${lazynixDockerStablePackages.coreutils}/bin/id -u)"
+            )
+        );
+        assert!(bindings.contains("''${HOME:-/home/lazynix}"));
         assert!(bindings.contains("lazynix_docker_saved_args=(\"$@\")"));
         assert!(bindings.contains("set --\n              source ${lazynixDockerInitScript}"));
         assert!(bindings.contains("unset lazynix_docker_saved_args"));
@@ -297,12 +372,74 @@ mod tests {
         assert!(
             output.contains("packages.docker = stablePackages.dockerTools.buildLayeredImage {")
         );
+        assert!(output.contains("mkdir -p -m 1777 home/lazynix"));
+        assert!(output.contains("chmod 0666 etc/passwd etc/group"));
         assert!(output.contains("architecture = lazynixDockerStablePackages.go.GOARCH;"));
         assert!(output.contains("stablePackages.dockerTools.caCertificates"));
         assert!(output.contains("stablePackages.dockerTools.fakeNss"));
         assert!(
             output.contains("SSL_CERT_FILE=${stablePackages.cacert}/etc/ssl/certs/ca-bundle.crt")
         );
+    }
+
+    #[test]
+    fn pre_creates_world_writable_mount_points_for_volumes_and_bind_parents() {
+        let config: DevShellDefinition = serde_yaml::from_str(
+            r#"
+devShell:
+  docker:
+    volumes:
+      - type: volume
+        source: uv-cache
+        target: /home/lazynix/.cache/uv
+      - type: volume
+        source: pip-cache
+        target: /home/lazynix/.cache/pip
+      - type: bind
+        source: ~/.gitconfig
+        target: /home/lazynix/.gitconfig
+      - type: bind
+        source: ./data
+        target: /data
+  package:
+    stable:
+      - name: bash
+"#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            writable_mount_point_directories(&config.dev_shell.effective_docker_config().volumes),
+            vec![
+                "home",
+                "home/lazynix",
+                "home/lazynix/.cache",
+                "home/lazynix/.cache/uv",
+                "home/lazynix/.cache/pip",
+            ]
+        );
+
+        let output = render_docker_package_output(&config, &[]);
+        assert!(output.contains(
+            "chmod 0666 etc/passwd etc/group\n            [ -d ./home ] || mkdir -m 1777 -- ./home"
+        ));
+        assert!(output.contains(
+            "[ -d ./home/lazynix/.cache/uv ] || mkdir -m 1777 -- ./home/lazynix/.cache/uv"
+        ));
+        assert!(!output.contains("./home/lazynix/.gitconfig"));
+        assert!(!output.contains("-- ./data"));
+    }
+
+    #[test]
+    fn renders_no_mount_point_commands_without_volumes() {
+        let config: DevShellDefinition =
+            serde_yaml::from_str("devShell:\n  package:\n    stable:\n      - name: bash\n")
+                .unwrap();
+
+        let output = render_docker_package_output(&config, &[]);
+
+        assert!(output.contains("chmod 0666 etc/passwd etc/group\n          '';"));
+        assert!(!output.contains("mkdir -m 1777 --"));
     }
 
     #[test]
