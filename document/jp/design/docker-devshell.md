@@ -29,11 +29,11 @@ LazyNix の `lazynix.yaml` から生成される `flake.nix` に、従来の `de
 | 4 | ターゲット OS / Arch 選択 | `devShell.docker.os` (デフォルト `linux`) と `devShell.docker.arch` (`x86_64`/`amd64` \| `aarch64`/`arm64`, 省略時はホスト arch に自動追従) |
 | 5 | Darwin (macOS) / クロス arch 対応 | `flake.nix` 側で `lazynixDockerTargetSystem` を Linux へ解決し、`dockerTools.buildLayeredImage`・静的ファイル・symlink 生成はホスト側 `stablePackages` で実行、`architecture` をターゲットに合わせて明示指定する。ターゲット Linux パッケージがバイナリキャッシュにある限り Linux builder なしでビルド可能とし、未キャッシュのソースビルド時のみ Linux builder の案内を出す |
 | 6 | DevShell セマンティクス再現 | `lazynixShellHookScript` を `devShells.default` と `lazynixDockerInitScript` で単一ソース共有し、ホスト側 `writeTextFile`（shebang はターゲット Linux 側の `bashInteractive`）の entrypoint で `dotenv` → `envvar` → `shellAlias` → `shellHook` → `LAZYNIX_TEST_MODE` を同一順序で実行 |
-| 7 | ベースツール同梱 | `buildLayeredImage` の空イメージにターゲット Linux の `bashInteractive` / `coreutils` / `gnugrep`、ホスト側で生成した `/bin/sh`・`/usr/bin/env` symlink・`caCertificates`・`fakeNss` と `/tmp`・`/root`・`/home/lazynix` (`1777`)・書き込み可能な `/etc/passwd`・`/etc/group` (`0666`) を自動付与 |
+| 7 | ベースツール同梱 | ベースイメージを持たない `buildLayeredImage` にターゲット Linux の `bashInteractive` / `coreutils` / `gnugrep`、ホスト側で生成した `/bin/sh`・`/usr/bin/env` symlink・`caCertificates`・`fakeNss` と `/tmp`・`/root`・`/home/lazynix` (`1777`)・書き込み可能な `/etc/passwd`・`/etc/group` (`0666`) を自動付与 |
 | 8 | イメージロード最適化 | `nix build --no-link --print-out-paths .#docker` のストアパスハッシュをタグキー (`lazynix-docker-devshell:<store-hash>`) に `docker image inspect` を行い、既存イメージなら `docker load` をスキップ |
 | 9 | 一意な識別子と `FlakeReader` 非干渉 | Rust 型・関数名および Nix バインディング名 (`lazynixDocker*`) は長くなっても一意な名前とする。`devShells.default` 側の `pinnedPkgs-*` を維持し、Docker 側は `lazynixDockerPinnedPkgs-*` で完全分離 |
 | 10 | ビジネスロジックとシステムロジックの分離 | キャッシュタグ導出・`docker load` 出力解析・エラー分類・`docker run` 引数構築はすべて `lnix-domain` の純粋関数に置き、`lnix-infra` はサブプロセス起動・TTY 判定・パス正規化・ホスト UID/GID 取得・ホスト環境変数存在確認のみを担う |
-| 11 | 非 root 実行 (`docker.user`) | イメージに UID を焼き込まず、`--user <uid>:<gid>` + `-e HOME=/home/lazynix` で起動し、entrypoint 先頭で未登録 UID/GID を `/etc/passwd`・`/etc/group` へ動的追記する (OpenShift 方式) |
+| 11 | 非 root 実行 (`docker.user`) | イメージに UID を埋め込まず、`--user <uid>:<gid>` + `-e HOME=/home/lazynix` で起動し、entrypoint 先頭で未登録 UID/GID を `/etc/passwd`・`/etc/group` へ動的追記する (OpenShift 方式) |
 | 12 | 追加マウント (`docker.volumes`) | 短縮文字列 (`"src:dst"`) を禁止し、`type: volume` / `type: bind` の構造化オブジェクトのみ許可する。ワークスペース外の `bind` にはセキュリティ・移植性警告を出す |
 
 ---
@@ -101,12 +101,19 @@ devShell:
 | `devShell.docker.workdir` | `DockerWorkdirPath` | `"/workspace"` | コンテナ内の作業ディレクトリおよびプロジェクトマウント先 |
 | `devShell.docker.network` | `DockerNetworkMode` | `"bridge"` | `docker run --network` に渡すネットワークモード (例: `"none"` でネットワーク完全遮断) |
 | `devShell.docker.ports` | `Vec<DockerPortMapping>` | `[]` | `docker run -p` に渡すポートフォワーディング一覧 (例: `"8080:8080"`)。`network` が `"none"` か `"host"` のときは Docker がポート公開を捨てるため、LazyNix は警告を出す |
-| `devShell.docker.readonly` | `bool` | `false` | `true` のときプロジェクトワークスペースを read-only (`--mount ...,readonly`) でマウントする |
+| `devShell.docker.readonly` | `bool` | `false` | `true` のときプロジェクトワークスペースを read-only (`--mount ...,readonly`) でマウントする。`docker.workdir` 配下を `volumes` の `target` にする場合、マウント先ディレクトリをホスト側に作成しておく必要がある (read-only マウント上に Docker がマウント先を作れないため) |
 | `devShell.docker.user` | `DockerContainerUser` | `"root"` | コンテナ実行ユーザー。`"root"` / `"host"` (ホストの `uid:gid` を自動取得) / `"<uid>:<gid>"`。非 0 の UID 指定時は `HOME=/home/lazynix` を設定する |
-| `devShell.docker.passEnv` | `Vec<EnvVarName>` | `[]` | ホスト環境変数を `-e <NAME>` でコンテナへ明示的透過する (値は CLI 引数へ載せない)。ホストに未定義の変数は警告のみ出してスキップする |
+| `devShell.docker.passEnv` | `Vec<EnvVarName>` | `[]` | ホスト環境変数を `-e <NAME>` でコンテナへ明示的透過する (値は CLI 引数へ載せない)。ホストに未定義の変数は警告のみ出してスキップする。コンテナ側で LazyNix・イメージが設定する `HOME`・`PATH`・`SSL_CERT_FILE`・`NIX_SSL_CERT_FILE`・`LAZYNIX_TEST_MODE` は指定できない |
 | `devShell.docker.volumes` | `Vec<DockerVolumeMount>` | `[]` | 追加マウント一覧 (構造化オブジェクトのみ)。`type: volume` (`source`, `target`, `readonly`) または `type: bind` (`source`, `target`, `readonly`, `optional`) |
 
-> **注意 (`user: host` と Named Volume)**: Docker が新規 Named Volume を作成する際、空ボリュームの初期所有者は `root:root` (`0755`) になることがあります。非 root UID で書き込めない場合は既存ボリュームの権限調整または `bind` マウントを利用してください。
+> **非 root 実行とマウント先の権限**
+>
+> - Docker は、イメージに存在しないマウント先と祖先ディレクトリをすべて `root:root` (`0755`) で作成する。
+> - LazyNix は `type: volume` の `target` とそのすべての祖先ディレクトリ、`type: bind` の `target` のすべての祖先ディレクトリを、イメージ内に `1777` で事前作成する。イメージに既にあるディレクトリは変更しない。
+> - ファイルを 1 つも含まない Named Volume をマウントすると、Docker はイメージ側ディレクトリの内容と権限をボリュームへコピーする。そのため `user: host` でも書き込める。
+> - LazyNix 以外のコンテナ (`docker run` で手動起動したものなど) で先に使い、ファイルが書き込まれたボリューム (`source` が同じ名前のもの) には、Docker はコピーを行わない。そのボリュームの最上位ディレクトリは `root:root` (`0755`) のままになるため、`docker volume rm <name>` で削除し、作り直す必要がある。
+
+> **`/etc/passwd`・`/etc/group` の権限 (`0666`)**: 任意 UID の動的追記 (OpenShift 方式) のため、イメージ内の両ファイルは `user` の設定によらず書き込み可能になる。イメージには setuid バイナリが含まれないため権限昇格には直結しないが、コンテナ内プロセスがユーザー情報を書き換えられる点はトレードオフとして受け入れている。
 
 > **今後の拡張候補**: `docker.shmSize`、`docker.cpus`、`docker.memory`、`docker.extraHosts`、`docker.gpus`。
 
@@ -124,7 +131,7 @@ devShell:
 - `DockerContainerUser`: `"root"` / `"host"` / 数値 `"<uid>:<gid>"`。
 - `DockerVolumeName`: Docker Named Volume 命名規則 (`[a-zA-Z0-9][a-zA-Z0-9_.-]*`)。
 - `DockerVolumeTargetPath`: `/` 始まりの正規化絶対パスであり、`/nix`・`/bin`・`/sbin`・`/usr`・`/proc`・`/sys`・`/dev`・`/lib`・`/lib64` 配下および `/etc` 自体を禁止。
-- `DockerBindSourcePath`: 空・空白のみ・NUL/改行文字を禁止したホスト側パス表現。
+- `DockerBindSourcePath`: 長さ 0 の文字列・スペースのみの文字列・NUL/改行文字・`$` 始まり (環境変数参照は展開しないため) を禁止したホスト側パス表現。
 
 #### 設定 AST (`crates/lnix-domain/src/definition/`)
 
@@ -145,8 +152,9 @@ devShell:
 | `DockerContainerUser::try_from` | `root` / `host` / 数値 `UID:GID` 以外 | `ParseError::InvalidDockerUser(val)` |
 | `DockerVolumeName::try_from` | Named Volume 命名規則違反 | `ParseError::InvalidDockerVolumeName(val)` |
 | `DockerVolumeTargetPath::try_from` | 非絶対パス・禁止文字・予約システムディレクトリ | `ParseError::InvalidDockerVolumeTargetPath(val)` |
-| `DockerBindSourcePath::try_from` | 空文字・NUL・改行を含む | `ParseError::InvalidDockerBindSourcePath(val)` |
+| `DockerBindSourcePath::try_from` | 長さ 0 の文字列、NUL・改行を含む、または `$` で始まる | `ParseError::InvalidDockerBindSourcePath(val)` |
 | `validate_config` | `docker.volumes` の `target` 重複、または `docker.workdir` との衝突 | `ValidationError::DuplicateDockerVolumeTarget` / `DockerVolumeTargetConflictsWithWorkdir` |
+| `validate_config` | `docker.passEnv` に予約変数 (`HOME`・`PATH`・`SSL_CERT_FILE`・`NIX_SSL_CERT_FILE`・`LAZYNIX_TEST_MODE`) を含む | `ValidationError::ReservedDockerPassEnv` |
 | `diagnose_docker_unmounted_host_paths` | Docker 実行時に `env.dotenv` または `shellAlias` が `/`, `~/`, `..` 等のワークスペース外を指す | `Diagnostic::DockerUnmountedDotenvPath(path)` / `Diagnostic::DockerUnmountedShellAliasPath(path)` (非致命の警告) |
 | `diagnose_docker_host_bind_mounts` | Docker 実行時に `docker.volumes` の `type: bind` が `/`, `~/`, `..` 等のワークスペース外を指す | `Diagnostic::DockerBindMountOutsideWorkspace { source, target, readonly }` (セキュリティ・移植性警告) |
 | `resolve_runtime_options` | `docker.passEnv` にホスト未定義変数がある / `optional: true` の `bind` 元が存在しない | `Diagnostic::DockerMissingPassEnv` / `Diagnostic::DockerOptionalBindMountSkipped` (警告してスキップ) |
@@ -355,7 +363,9 @@ devShell:
    - `--rm --init` で終了時に自動破棄し、PID 1 としてのシグナル転送 (`SIGINT` / `SIGTERM`) とゾンビプロセス回収を保証。
    - TTY 有無に応じて `-it` / `-i` を自動選択 (パイプ・CI でも破綻しない)。
    - `arch` 明示時は `--platform <os>/<docker-arch>` を付与。
-   - `--mount type=bind,source=<canonical_config_dir>,target=<workdir> -w <workdir>` によりプロジェクトディレクトリのみをマウント (ホストパスに `:` 等が含まれても安全) し、ホストの `$HOME` や未指定の環境変数はコンテナへ公開しない。
+   - `--mount type=bind,source=<canonical_config_dir>,target=<workdir> -w <workdir>` によりプロジェクトディレクトリをマウントする (ホストパスに `:` や `,` が含まれても安全)。
+   - プロジェクト以外のホストパス (`$HOME` を含む) は `docker.volumes` に明示したものだけをマウントする。
+   - ホストの環境変数は、`docker.passEnv` に明示したものだけをコンテナへ渡す。
    - 注意: `dockerTools.buildLayeredImage` は `symlinkJoin` ベースであるため、`mkShell` 固有のビルド時 `setupHook` (自動 `PKG_CONFIG_PATH` 構築など) は実行されない。必要な環境変数は `devShell.env.envvar` または `shellHook` で明示する。
 
 ---

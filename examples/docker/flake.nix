@@ -116,6 +116,10 @@
             cat ${stablePackages.dockerTools.fakeNss}/etc/passwd > etc/passwd
             cat ${stablePackages.dockerTools.fakeNss}/etc/group > etc/group
             chmod 0666 etc/passwd etc/group
+            [ -d ./home ] || mkdir -m 1777 -- ./home
+            [ -d ./home/lazynix ] || mkdir -m 1777 -- ./home/lazynix
+            [ -d ./home/lazynix/.cache ] || mkdir -m 1777 -- ./home/lazynix/.cache
+            [ -d ./home/lazynix/.cache/uv ] || mkdir -m 1777 -- ./home/lazynix/.cache/uv
           '';
           config = {
             Entrypoint = [ "${lazynixDockerEntrypoint}/bin/lazynix-docker-entrypoint" ];

@@ -88,7 +88,7 @@ pub enum ParseError {
     InvalidDockerVolumeTargetPath(String),
 
     #[error(
-        "Invalid Docker bind mount source path: '{0}'. Source path must be non-empty and must not contain NUL or newline characters"
+        "Invalid Docker bind mount source path: '{0}'. Source path must be non-empty, must not contain NUL or newline characters, and must not start with '$' (environment variables are not expanded; use '~/' for the home directory)"
     )]
     InvalidDockerBindSourcePath(String),
 }
@@ -144,6 +144,11 @@ pub enum ValidationError {
         "Docker volume mount target '{0}' conflicts with docker.workdir; the project workspace is already mounted at docker.workdir"
     )]
     DockerVolumeTargetConflictsWithWorkdir(String),
+
+    #[error(
+        "Environment variable '{0}' cannot be listed in docker.passEnv because LazyNix or the Docker image already sets it inside the container (reserved: HOME, PATH, SSL_CERT_FILE, NIX_SSL_CERT_FILE, LAZYNIX_TEST_MODE)"
+    )]
+    ReservedDockerPassEnv(String),
 }
 
 /// The two pinned `(name, version)` pairs that encoded to the same flake

@@ -164,6 +164,9 @@ impl fmt::Display for DockerVolumeTargetPath {
 /// Invariants (checked at construction):
 /// - non-empty and not whitespace-only
 /// - contains no NUL (`\0`) or newline (`\n`, `\r`) characters
+/// - does not start with `$`: environment variable references such as
+///   `$HOME/...` are not expanded, so they are rejected instead of being
+///   silently resolved as a workspace-relative path; use `~/` instead
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct DockerBindSourcePath(String);
@@ -175,7 +178,9 @@ impl DockerBindSourcePath {
 }
 
 fn is_valid_docker_bind_source_path(value: &str) -> bool {
-    !value.trim().is_empty() && !value.chars().any(|c| matches!(c, '\0' | '\n' | '\r'))
+    !value.trim().is_empty()
+        && !value.starts_with('$')
+        && !value.chars().any(|c| matches!(c, '\0' | '\n' | '\r'))
 }
 
 impl TryFrom<String> for DockerBindSourcePath {
@@ -309,7 +314,16 @@ mod tests {
             );
         }
 
-        for invalid in ["", "   ", "foo\nbar", "foo\rbar", "foo\0bar"] {
+        for invalid in [
+            "",
+            "   ",
+            "foo\nbar",
+            "foo\rbar",
+            "foo\0bar",
+            "$HOME/.gitconfig",
+            "${HOME}/.gitconfig",
+            "$XDG_CONFIG_HOME/gh",
+        ] {
             assert!(
                 invalid.parse::<DockerBindSourcePath>().is_err(),
                 "reject {invalid:?}"
