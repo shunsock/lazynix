@@ -12,7 +12,7 @@
       # CONSTRAINT: Cargo.toml の workspace version と一致させなくてはならない。
       # REASON: 乖離すると Nix メタデータと lnix --version の出力が食い違うため。
       pname = "lnix";
-      version = "0.6.1";
+      version = "0.7.0";
 
       releaseSystems = {
         x86_64-linux = {
