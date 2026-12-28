@@ -7,7 +7,7 @@
 
 [日本語版 README](./README.jp.md)
 
-LazyNix gives you reproducible development shells, plus the tools to work with them.
+LazyNix is a DevShell that starts anywhere, independent of each developer's environment.
 
 - ❄️ **Reproducible**: LazyNix is powered by [Nix](https://nixos.org). Unlike with many other systems, adding a new dependency won't break your environment.
 - 🚀 **Easy to start**: Nix is a wonderful tool, but functional languages are unfamiliar to many people. With LazyNix, all you write is YAML.

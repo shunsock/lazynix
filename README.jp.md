@@ -5,7 +5,7 @@
   <em>Providing reproducible environments for all developers</em>
 </p>
 
-LazyNixは「再現可能な開発シェル」とその補助ツールです。
+LazyNixは開発者の環境に依存せず、どこでも起動できるDevShellです。
 
 - ❄️ **再現可能**: LazyNixのバックエンドは[Nix](https://nixos.org)です。そのお陰で多くのシステムと異なり、新しい依存ライブラリを追加してもエラーを吐くことはありません。
 - 🚀 **始めやすい**: Nixは素晴らしいツールですが、関数型言語は多くの人にとって慣れないものです。LazyNixはYAMLで設定するだけで使えます。
