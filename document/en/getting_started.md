@@ -107,8 +107,8 @@ devShell:
     unstable: []
     pinned: []
   shellHook:
-    - "echo Python $(python --version) ready!"
-    - "echo uv $(uv --version) ready!"
+    - "echo $(python --version) ready!"
+    - "echo $(uv --version) ready!"
 ```
 
 We put `python312` and `uv` under `package.stable` because these are well-established tools where the stable channel provides exactly what we need. The shell hooks confirm the tools are available each time you enter the environment.
@@ -132,8 +132,8 @@ Generating flake.nix...
 ✓ flake.nix generated successfully
 Skipping flake.lock update (use --update to update)
 
-Python Python 3.12.x ready!
-uv uv 0.x.x ready!
+Python 3.12.x ready!
+uv 0.x.x ready!
 ```
 
 Every developer on your team who runs `lnix develop` gets the same Python version, the same uv version, every time. No more "works on my machine" problems.
@@ -204,7 +204,7 @@ devShell:
     unstable: []
     pinned: []
   shellHook:
-    - "echo Python $(python --version) ready!"
+    - "echo $(python --version) ready!"
 
   task:
     test:

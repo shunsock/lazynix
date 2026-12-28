@@ -38,7 +38,7 @@ devShell:
     unstable: []
     pinned: []
   shellHook:
-    - "echo jq $(jq --version) ready!"
+    - "echo $(jq --version) ready!"
 ```
 
 ## 使い方

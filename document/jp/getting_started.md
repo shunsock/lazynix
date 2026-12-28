@@ -106,8 +106,8 @@ devShell:
     unstable: []
     pinned: []
   shellHook:
-    - "echo Python $(python --version) ready!"
-    - "echo uv $(uv --version) ready!"
+    - "echo $(python --version) ready!"
+    - "echo $(uv --version) ready!"
 ```
 
 `python312` と `uv` を `package.stable` に配置しました。安定チャネルで十分な、実績のあるツールだからです。シェルフックは、環境に入るたびにツールが利用可能であることを確認します。
@@ -131,8 +131,8 @@ Generating flake.nix...
 ✓ flake.nix generated successfully
 Skipping flake.lock update (use --update to update)
 
-Python Python 3.12.x ready!
-uv uv 0.x.x ready!
+Python 3.12.x ready!
+uv 0.x.x ready!
 ```
 
 チームの誰が `lnix develop` を実行しても、同じPythonバージョン、同じuvバージョンが手に入ります。「自分のマシンでは動く」問題はもう起きません。
@@ -212,7 +212,7 @@ devShell:
     unstable: []
     pinned: []
   shellHook:
-    - "echo Python $(python --version) ready!"
+    - "echo $(python --version) ready!"
 
   task:
     test:

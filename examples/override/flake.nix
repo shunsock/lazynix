@@ -23,7 +23,7 @@
           config.allowUnfree = true;
         };
         lazynixShellHookScript = ''
-            echo jq $(jq --version) ready!
+            echo $(jq --version) ready!
         '';
         lazynixDockerTargetSystem = builtins.replaceStrings [ "darwin" ] [ "linux" ] system;
         lazynixDockerStablePackages =
