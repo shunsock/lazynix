@@ -75,6 +75,7 @@ lnix develop --docker
 ## 補足
 
 - コマンドラインのフラグは、`lazynix.yaml` の `runtime` より優先されます。
+- `readonly: true` は、`type: volume` と `type: bind` のどちらにも指定できます。既定値は `false` です。
 - `arch` は省略できます。指定できる値は `x86_64` (`amd64`) と `aarch64` (`arm64`) です。
 - ネットワークを完全に遮断するには、`network: none` を指定します。
 - `network` が `none` か `host` の場合、Docker は `ports` を無視します。両方を指定すると、LazyNix が警告を表示します。

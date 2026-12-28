@@ -110,6 +110,7 @@ sandbox instead, so do not run this task with `--nix`, which runs it directly on
 - With the default `network: bridge`, the agent can send anything it can read to the internet.
 - Git history is still readable, so a secret that was ever committed is not protected. If a hidden file is tracked by Git, it shows up as changed or deleted inside the container.
 - Other workspace files stay writable, so review changes before running them on the host.
+- In a Git worktree or a submodule, `.git` is a file, so the `.git` mounts make LazyNix stop with an error. Use a normal clone.
 
 ## Using Another Agent
 

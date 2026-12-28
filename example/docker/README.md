@@ -70,6 +70,7 @@ See the [coding agent example](../coding_agent/README.md).
 ## Notes
 
 - CLI flags take precedence over `runtime` in `lazynix.yaml`.
+- Both `type: volume` and `type: bind` accept `readonly: true`. The default is `false`.
 - `arch` is optional and accepts `x86_64` (`amd64`) or `aarch64` (`arm64`).
 - Set `network: none` for full network isolation. Docker discards `ports` with `none`
   and `host`, so LazyNix prints a warning when you combine them.
