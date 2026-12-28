@@ -173,7 +173,7 @@ Every step either succeeds and hands control to the next, or returns a `Result::
 
 ## Examples and Generated Artifacts
 
-The `examples/` directory contains real, runnable LazyNix projects such as `examples/python/`. Each example ships two files that readers care about:
+The `examples/` directory contains real, runnable LazyNix projects such as `examples/getting-started/`. Each example ships two files that readers care about:
 
 - `lazynix.yaml` --- the input the user writes by hand
 - `flake.nix` --- the output that `lnix` generates from that input
@@ -193,7 +193,7 @@ Committing generated files introduces a well-known risk: whenever the generator 
 When you modify the flake generator (`crates/lnix-domain/src/service/flake/`), regenerate every example before you commit. From the repository root:
 
 ```bash
-lnix -C examples/python generate
+lnix -C examples/getting-started generate
 # repeat for every subdirectory under examples/
 ```
 

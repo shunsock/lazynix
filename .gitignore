@@ -26,7 +26,7 @@ result-*
 .direnv/
 result@
 
-examples/python/flake.lock
+examples/getting-started/flake.lock
 
 # LazyNix settings file (user-specific configuration)
 lazynix-settings.yaml

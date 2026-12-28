@@ -6,7 +6,7 @@ Each directory is a small project you can run as is. Its README explains the fea
 
 | Example | What it shows |
 | ------- | ------------- |
-| [python](./python/README.md) | The standard configuration, using Python |
+| [getting-started](./getting-started/README.md) | The standard configuration, using Python |
 | [env](./env/README.md) | Environment variables and dotenv files |
 | [task-and-test](./task-and-test/README.md) | Named tasks and tests |
 | [change_alias](./change_alias/README.md) | Shell aliases |

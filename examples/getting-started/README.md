@@ -1,4 +1,4 @@
-# Python Example
+# Getting Started Example
 
 [日本語](./README.jp.md)
 

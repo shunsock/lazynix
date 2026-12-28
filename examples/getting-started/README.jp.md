@@ -1,4 +1,4 @@
-# Python の example
+# はじめの一歩の example
 
 [English](./README.md)
 

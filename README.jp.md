@@ -67,7 +67,7 @@ git add lazynix.yaml flake.nix
 
 はじめて使う人はこちらをご覧ください。
 
-- [始めの一歩](examples/python/lazynix.yaml): 一番スタンダードな設定でPythonの開発環境を作る例です。
+- [始めの一歩](examples/getting-started/lazynix.yaml): 一番スタンダードな設定でPythonの開発環境を作る例です。
 
 実務で使う場合は、次の２つも確認すると良いでしょう。
 

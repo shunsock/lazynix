@@ -6,7 +6,7 @@
 
 | example | 内容 |
 | ------- | ---- |
-| [python](./python/README.jp.md) | Python を使った標準的な設定 |
+| [getting-started](./getting-started/README.jp.md) | Python を使った標準的な設定 |
 | [env](./env/README.jp.md) | 環境変数と dotenv ファイル |
 | [task-and-test](./task-and-test/README.jp.md) | 名前付きタスクとテスト |
 | [change_alias](./change_alias/README.jp.md) | シェルのエイリアス |

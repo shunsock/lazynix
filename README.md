@@ -70,7 +70,7 @@ git add lazynix.yaml flake.nix
 
 If you are new to LazyNix, start here:
 
-- [First steps](examples/python/lazynix.yaml): a Python development environment with the most standard configuration.
+- [First steps](examples/getting-started/lazynix.yaml): a Python development environment with the most standard configuration.
 
 For real-world projects, these two are also worth a look:
 
