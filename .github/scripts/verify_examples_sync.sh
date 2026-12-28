@@ -10,14 +10,12 @@ if [ ! -x "${LNIX_BIN}" ]; then
 fi
 
 processed=0
-for dir in "${EXAMPLES_DIR}"/*/; do
-	if [ ! -f "${dir}lazynix.yaml" ]; then
-		continue
-	fi
+while IFS= read -r config; do
+	dir=$(dirname "${config}")
 	echo "Regenerating ${dir}"
 	"${LNIX_BIN}" -C "${dir}" generate
 	processed=$((processed + 1))
-done
+done < <(find "${EXAMPLES_DIR}" -name lazynix.yaml -type f | sort)
 
 if [ "${processed}" -eq 0 ]; then
 	echo "No examples with lazynix.yaml were found under ${EXAMPLES_DIR}/" >&2

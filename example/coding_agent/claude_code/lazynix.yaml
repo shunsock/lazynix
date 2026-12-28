@@ -1,0 +1,51 @@
+devShell:
+  allowUnfree: true
+  runtime: docker
+  docker:
+    user: host
+    passEnv:
+      - ANTHROPIC_API_KEY
+      - CLAUDE_CODE_OAUTH_TOKEN
+    hiddenPaths:
+      - secret.env
+    volumes:
+      - type: volume
+        source: lazynix-example-claude-home
+        target: /home/lazynix/.claude
+      - type: bind
+        source: ./lazynix.yaml
+        target: /workspace/lazynix.yaml
+        readonly: true
+      - type: bind
+        source: ./.git/hooks
+        target: /workspace/.git/hooks
+        readonly: true
+        optional: true
+      - type: bind
+        source: ./.git/config
+        target: /workspace/.git/config
+        readonly: true
+        optional: true
+  package:
+    stable:
+      - name: git
+    unstable:
+      - name: claude-code
+    pinned: []
+  env:
+    envvar:
+      - name: CLAUDE_CONFIG_DIR
+        value: /home/lazynix/.claude
+  task:
+    login:
+      description: "Sign in and keep the login in the Claude Code volume"
+      commands:
+        - "claude auth login"
+    agent:
+      description: "Give one instruction to Claude Code"
+      commands:
+        - "claude --dangerously-skip-permissions -p {{.CLI_ARGS}}"
+  test:
+    - "claude --version"
+    - "test ! -s secret.env"
+    - "test ! -w lazynix.yaml"
