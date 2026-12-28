@@ -7,9 +7,37 @@
 
 LazyNixは開発者の環境に依存せず、どこでも起動できるDevShellです。
 
-- ❄️ **再現可能**: LazyNixのバックエンドは[Nix](https://nixos.org)です。そのお陰で多くのシステムと異なり、新しい依存ライブラリを追加してもエラーを吐くことはありません。
-- 🚀 **始めやすい**: Nixは素晴らしいツールですが、関数型言語は多くの人にとって慣れないものです。LazyNixはYAMLで設定するだけで使えます。
-- 🗑 **捨てやすい**: LazyNixの成果物は `flake.nix` と `flake.lock` に残ります。自分流にカスタマイズしたくなったらこのツールを捨てて、Nixに乗り換えましょう!!
+## 特徴
+
+### ❄️ 再現可能
+
+LazyNixのバックエンドは[Nix](https://nixos.org)です。Nixを利用すると、理論上[Dependency Hell](https://ja.wikipedia.org/wiki/%E4%BE%9D%E5%AD%98%E9%96%A2%E4%BF%82%E5%9C%B0%E7%8D%84)が発生しません。
+
+そのお陰で多くのシステムと異なり、**新しい依存ライブラリを追加したとき**や**依存ライブラリをアップグレードしたとき**に、依存関係の衝突によるエラーが起きません。
+
+### 🚀 始めやすい
+
+Nixは素晴らしいツールですが、関数型言語は多くの人にとって慣れないものです。LazyNixはYAMLで設定するだけで使えます。
+
+```yaml
+devShell:
+  allowUnfree: true
+  package:
+    stable:
+      - name: python312
+      - name: uv
+    unstable: []
+    pinned: []
+  shellHook:
+    - "echo Python $(python --version) ready!"
+    - "echo uv $(uv --version) ready!"
+```
+
+簡単でしょ?
+
+### 🗑 捨てやすい
+
+LazyNixの成果物は `flake.nix` と `flake.lock` に残ります。自分流にカスタマイズしたくなったらこのツールを捨てて、Nixに乗り換えましょう!!
 
 ## インストール方法
 

@@ -9,9 +9,37 @@
 
 LazyNix is a DevShell that starts anywhere, independent of each developer's environment.
 
-- ❄️ **Reproducible**: LazyNix is powered by [Nix](https://nixos.org). Unlike with many other systems, adding a new dependency won't break your environment.
-- 🚀 **Easy to start**: Nix is a wonderful tool, but functional languages are unfamiliar to many people. With LazyNix, all you write is YAML.
-- 🗑 **Easy to throw away**: Everything LazyNix produces ends up in `flake.nix` and `flake.lock`. Once you want to customize things your own way, throw this tool away and switch to Nix!
+## Features
+
+### ❄️ Reproducible
+
+LazyNix is powered by [Nix](https://nixos.org). In theory, Nix frees you from [dependency hell](https://en.wikipedia.org/wiki/Dependency_hell).
+
+Unlike with many other systems, you won't hit dependency conflicts **when you add a new dependency** or **when you upgrade an existing one**.
+
+### 🚀 Easy to Start
+
+Nix is a wonderful tool, but functional languages are unfamiliar to many people. With LazyNix, all you write is YAML.
+
+```yaml
+devShell:
+  allowUnfree: true
+  package:
+    stable:
+      - name: python312
+      - name: uv
+    unstable: []
+    pinned: []
+  shellHook:
+    - "echo Python $(python --version) ready!"
+    - "echo uv $(uv --version) ready!"
+```
+
+Easy, right?
+
+### 🗑 Easy to Throw Away
+
+Everything LazyNix produces ends up in `flake.nix` and `flake.lock`. Once you want to customize things your own way, throw this tool away and switch to Nix!
 
 ## Installation
 
