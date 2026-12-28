@@ -98,10 +98,11 @@ git add lazynix.yaml flake.nix
 
 - [始めの一歩](example/getting-started/lazynix.yaml): 一番スタンダードな設定でPythonの開発環境を作る例です。
 
-実務で使う場合は、次の2つも確認すると良いでしょう。
+実務で使う場合は、次の3つも確認すると良いでしょう。
 
 - [パッケージのバージョンを完全に固定する](example/pinned/lazynix.yaml): 開発シェルに入れるパッケージのバージョンを固定できます。
 - [ランタイムをDockerに変更する](example/docker/lazynix.yaml): DevShellのランタイムとしてDockerを選択できます。
+- [コーディングエージェントを安全に動かす](example/coding_agent/README.jp.md): エージェントをDockerで隔離し、秘密情報を隠す例です。
 
 
 ### 開発シェルを起動する

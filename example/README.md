@@ -14,6 +14,7 @@ Each directory is a small project you can run as is. Its README explains the fea
 | [pinned](./pinned/README.md) | Exact package versions |
 | [override](./override/README.md) | Different nixpkgs channels |
 | [docker](./docker/README.md) | Docker as the runtime |
+| [coding_agent](./coding_agent/README.md) | A coding agent isolated in Docker |
 | [ci](./ci/README.md) | Checks in GitHub Actions |
 
 ## Command Reference

@@ -1,0 +1,45 @@
+devShell:
+  runtime: docker
+  docker:
+    user: host
+    passEnv:
+      - OPENAI_API_KEY
+    hiddenPaths:
+      - secret.env
+    volumes:
+      - type: volume
+        source: lazynix-example-codex-home
+        target: /home/lazynix/.codex
+      - type: bind
+        source: ./lazynix.yaml
+        target: /workspace/lazynix.yaml
+        readonly: true
+      - type: bind
+        source: ./.git/hooks
+        target: /workspace/.git/hooks
+        readonly: true
+        optional: true
+      - type: bind
+        source: ./.git/config
+        target: /workspace/.git/config
+        readonly: true
+        optional: true
+  package:
+    stable:
+      - name: git
+    unstable:
+      - name: codex
+    pinned: []
+  task:
+    login:
+      description: "Save the API key in the Codex volume"
+      commands:
+        - "printenv OPENAI_API_KEY | codex login --with-api-key"
+    agent:
+      description: "Give one instruction to Codex"
+      commands:
+        - "codex exec --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox {{.CLI_ARGS}}"
+  test:
+    - "codex --version"
+    - "test ! -s secret.env"
+    - "test ! -w lazynix.yaml"

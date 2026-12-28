@@ -69,48 +69,8 @@ lnix develop --docker
 
 ## コーディングエージェントを動かす
 
-コンテナから見えるのは、ワークスペースと、設定に書いたホストのパスと環境変数だけです。
-ワークスペースの中にある秘密情報は、`hiddenPaths` で隠せます。
-
-```yaml
-devShell:
-  runtime: docker
-  docker:
-    user: host
-    passEnv:
-      - OPENAI_API_KEY
-    hiddenPaths:
-      - .env
-      - config/secrets
-    volumes:
-      - type: bind
-        source: ./lazynix.yaml
-        target: /workspace/lazynix.yaml
-        readonly: true
-      - type: bind
-        source: ./.git/hooks
-        target: /workspace/.git/hooks
-        readonly: true
-      - type: bind
-        source: ./.git/config
-        target: /workspace/.git/config
-        readonly: true
-  package:
-    stable:
-      - name: git
-    unstable:
-      - name: codex
-    pinned: []
-```
-
-- 隠したファイルは空に見え、隠したディレクトリには何も入っていないように見えます。隠したファイルへの書き込みは捨てられ、隠したディレクトリへの書き込みは失敗します。ホスト側のファイルは変わりません。
-- パスは `lazynix.yaml` からの相対パスで、1 つずつ書きます。`**/.env` のようなグロブはエラーになります。存在しないパスには警告だけを表示します。
-- `hiddenPaths` が効くのは Docker で動かすときだけです。`lnix develop --nix` では隠れません。
-- Git の履歴は読めます。一度でもコミットした秘密情報は守れません。Git で管理しているファイルを隠すと、コンテナの中では変更または削除されたように見えます。
-- `readonly: true` は、`type: volume` と `type: bind` のどちらにも指定できます。既定値は `false` です。
-- 例にある読み取り専用マウントは、エージェントが隔離の設定を書き換えることと、ホストで動く Git フックを仕込むことを防ぎます。`git push -u` のように `.git/config` を書き換えるコマンドは、コンテナの中では失敗します。ほかのファイルは書き換えられるので、ホストで実行する前に変更内容を確認してください。
-- `network: bridge` では、エージェントが読めるものはすべて外部へ送信できます。
-- `claude-code` は unfree パッケージで、Nix の公式バイナリキャッシュにありません。macOS でビルドするには Linux builder が必要です。
+ワークスペースの中にある秘密情報は `hiddenPaths` で隠せます。書き換えられたくないファイルは `readonly: true` で守れます。
+詳しくは[コーディングエージェントの example](../coding_agent/README.jp.md)を参照してください。
 
 ## 補足
 

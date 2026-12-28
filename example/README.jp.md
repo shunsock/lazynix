@@ -14,6 +14,7 @@
 | [pinned](./pinned/README.jp.md) | パッケージのバージョン固定 |
 | [override](./override/README.jp.md) | nixpkgs の channel の差し替え |
 | [docker](./docker/README.jp.md) | Docker をランタイムにする設定 |
+| [coding_agent](./coding_agent/README.jp.md) | Docker で隔離したコーディングエージェント |
 | [ci](./ci/README.jp.md) | GitHub Actions での検査 |
 
 ## コマンド一覧
