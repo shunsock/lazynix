@@ -31,8 +31,8 @@ devShell:
     unstable: []
     pinned: []
   shellHook:
-    - "echo Python $(python --version) ready!"
-    - "echo uv $(uv --version) ready!"
+    - "echo $(python --version) ready!"
+    - "echo $(uv --version) ready!"
 ```
 
 Easy, right?

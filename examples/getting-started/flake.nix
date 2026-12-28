@@ -23,8 +23,8 @@
           config.allowUnfree = true;
         };
         lazynixShellHookScript = ''
-            echo Python $(python --version) ready!
-            echo uv $(uv --version) ready!
+            echo $(python --version) ready!
+            echo $(uv --version) ready!
         '';
         lazynixDockerTargetSystem = builtins.replaceStrings [ "darwin" ] [ "linux" ] system;
         lazynixDockerStablePackages =

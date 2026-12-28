@@ -26,8 +26,8 @@ devShell:
       - name: go
         version: "1.21.13"
   shellHook:
-    - "echo Python $(python --version) ready!"
-    - "echo Go $(go version) ready!"
+    - "echo $(python --version) ready!"
+    - "echo $(go version) ready!"
 ```
 
 ## Usage
