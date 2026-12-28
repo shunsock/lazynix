@@ -73,4 +73,4 @@ upstream index changes. `lazynix.yaml` is never mutated.
 ## References
 
 - Repository README: [Installation](../../README.md#installation)
-- Design document (Japanese): [document/jp/design/version-pinning.md](../../document/jp/design/version-pinning.md)
+- Design document (Japanese): [document/jp/design/version_pinning.md](../../document/jp/design/version_pinning.md)

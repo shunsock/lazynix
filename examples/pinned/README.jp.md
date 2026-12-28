@@ -73,4 +73,4 @@ Package 'go' is declared more than once (stable, pinned@1.21.13); keep exactly o
 ## 参考
 
 - リポジトリの README: [インストール方法](../../README.jp.md#インストール方法)
-- 設計文書: [document/jp/design/version-pinning.md](../../document/jp/design/version-pinning.md)
+- 設計文書: [document/jp/design/version_pinning.md](../../document/jp/design/version_pinning.md)

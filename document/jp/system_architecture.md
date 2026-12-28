@@ -213,4 +213,4 @@ lnix -C examples/getting-started generate
 
 ## 補足
 
-この概要より踏み込んだ設計文書は `document/jp/design/` 配下に置き、現状は日本語のみ提供しています。ピニング周りの詳細は例として `document/jp/design/version-pinning.md` を参照してください。
+この概要より踏み込んだ設計文書は `document/jp/design/` 配下に置き、現状は日本語のみ提供しています。ピニング周りの詳細は例として `document/jp/design/version_pinning.md` を参照してください。

@@ -1,0 +1,17 @@
+# SEE: https://ls-lint.org
+ls:
+  .*: snake_case | regex:(README|LICENSE|Cargo)
+  .*.*: snake_case | regex:(README|LICENSE|Cargo)
+  .*.*.*: snake_case | regex:(README|LICENSE|Cargo)
+
+# CONSTRAINT: lazynix-settings.yaml は改名してはならない。
+# REASON: lnix が読む公開の設定ファイル名で、変えると利用者の設定が壊れるため。
+ignore:
+  - .git
+  - .claude
+  - .direnv
+  - .ls-lint.yml
+  - result
+  - target
+  - crates/lnix-infra/templates/lazynix-settings.yaml.template
+  - examples/override/lazynix-settings.yaml
