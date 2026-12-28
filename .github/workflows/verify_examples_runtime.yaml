@@ -7,7 +7,7 @@ on:
     branches:
       - main
     paths:
-      - .github/workflows/verify_examples_runtime.yml
+      - .github/workflows/verify_examples_runtime.yaml
   workflow_dispatch:
 
 permissions:
