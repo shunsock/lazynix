@@ -9,7 +9,7 @@
 version: 2
 updates:
   - package-ecosystem: "cargo"
-    directory: "/"
+    directory: "/application"
     schedule:
       interval: "monthly"
     cooldown:
