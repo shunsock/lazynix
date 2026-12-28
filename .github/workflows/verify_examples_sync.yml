@@ -20,7 +20,7 @@ permissions:
 jobs:
   detect-changes:
     name: Detect changed paths
-    runs-on: ubuntu-24.04
+    runs-on: ubicloud-standard-2
     timeout-minutes: 5
     permissions:
       contents: read
@@ -52,7 +52,7 @@ jobs:
 
   verify:
     name: Regenerate examples and diff
-    runs-on: ubuntu-24.04
+    runs-on: ubicloud-standard-4
     timeout-minutes: 30
     permissions:
       contents: read
