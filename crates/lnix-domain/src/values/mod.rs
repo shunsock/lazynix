@@ -5,6 +5,7 @@
 //! that deserialized values are always valid.
 
 mod commit_sha;
+mod docker_hidden_path;
 mod docker_image_reference;
 mod docker_network_mode;
 mod docker_port_mapping;
@@ -20,6 +21,7 @@ mod registry_url;
 mod task_name;
 
 pub use commit_sha::CommitSha;
+pub use docker_hidden_path::DockerHiddenPath;
 pub use docker_image_reference::DockerImageReference;
 pub use docker_network_mode::DockerNetworkMode;
 pub use docker_port_mapping::DockerPortMapping;

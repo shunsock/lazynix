@@ -27,6 +27,9 @@ devShell:
   #       target: /home/lazynix/.gitconfig
   #       readonly: true
   #       optional: true
+  #   # Files and directories that appear empty inside the container
+  #   hiddenPaths:
+  #     - .env
 
   package:
     stable:

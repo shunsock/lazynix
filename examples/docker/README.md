@@ -62,6 +62,51 @@ lnix develop --nix
 lnix develop --docker
 ```
 
+## Running a Coding Agent
+
+The container sees only the workspace and the host paths and variables you list.
+Use `hiddenPaths` to conceal secrets that live inside the workspace.
+
+```yaml
+devShell:
+  runtime: docker
+  docker:
+    user: host
+    passEnv:
+      - OPENAI_API_KEY
+    hiddenPaths:
+      - .env
+      - config/secrets
+    volumes:
+      - type: bind
+        source: ./lazynix.yaml
+        target: /workspace/lazynix.yaml
+        readonly: true
+      - type: bind
+        source: ./.git/hooks
+        target: /workspace/.git/hooks
+        readonly: true
+      - type: bind
+        source: ./.git/config
+        target: /workspace/.git/config
+        readonly: true
+  package:
+    stable:
+      - name: git
+    unstable:
+      - name: codex
+    pinned: []
+```
+
+- A hidden file reads as empty, and a hidden directory has no entries. Writes to a hidden file are discarded, and writes into a hidden directory fail. The files on the host are untouched.
+- Entries are literal paths relative to `lazynix.yaml`. Globs such as `**/.env` are rejected. A missing entry only prints a warning.
+- `hiddenPaths` applies to the Docker runtime only, not to `lnix develop --nix`.
+- Git history is still readable, so a secret that was ever committed is not protected. If a hidden file is tracked by Git, it shows up as changed or deleted inside the container.
+- Both `type: volume` and `type: bind` accept `readonly: true`. The default is `false`.
+- The read-only mounts above stop the agent from rewriting its own sandbox settings and from planting Git hooks that later run on the host. Commands that edit `.git/config`, such as `git push -u`, fail inside the container. Other workspace files stay writable, so review changes before running them on the host.
+- With `network: bridge`, the agent can send anything it can read to the internet.
+- `claude-code` is unfree and is not in the official Nix binary cache, so building it on macOS requires a Linux builder.
+
 ## Notes
 
 - CLI flags take precedence over `runtime` in `lazynix.yaml`.
