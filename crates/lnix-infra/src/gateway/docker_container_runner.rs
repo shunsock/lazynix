@@ -7,7 +7,7 @@
 //! disk, spawning `nix` / `docker`, checking terminal descriptors, and
 //! canonicalizing the host workspace path.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::env;
 use std::fs;
 use std::io::{self, IsTerminal};
@@ -18,11 +18,11 @@ use lnix_domain::interface::gateway::DockerContainerRunner;
 use lnix_domain::{
     BuiltNixDockerArchive, DOCKER_FLAKE_PACKAGE_INSTALLABLE, Diagnostic,
     DockerContainerCommandMode, DockerContainerConfig, DockerContainerUser, DockerExecutionError,
-    DockerImageReference, DockerRunInvocationPlan, DockerVolumeMount, ResolvedDockerRuntimeOptions,
-    ResolvedDockerUser, ResolvedDockerVolumeMount, build_docker_run_arguments,
-    classify_docker_daemon_failure, classify_docker_image_build_failure,
-    classify_docker_info_failure, parse_nix_docker_build_output,
-    resolve_loaded_docker_image_reference,
+    DockerHiddenPath, DockerImageReference, DockerRunInvocationPlan, DockerVolumeMount,
+    ResolvedDockerHiddenPath, ResolvedDockerRuntimeOptions, ResolvedDockerUser,
+    ResolvedDockerVolumeMount, build_docker_run_arguments, classify_docker_daemon_failure,
+    classify_docker_image_build_failure, classify_docker_info_failure,
+    parse_nix_docker_build_output, resolve_loaded_docker_image_reference,
 };
 
 use crate::paths::WorkspacePaths;
@@ -310,9 +310,14 @@ impl SubprocessDockerContainerRunner {
             }
         }
 
+        let (hidden_paths, hidden_path_diagnostics) =
+            resolve_hidden_paths(&docker_config.hidden_paths, self.paths.config_dir())?;
+        diagnostics.extend(hidden_path_diagnostics);
+
         Ok(ResolvedDockerRuntimeOptions {
             user,
             volumes,
+            hidden_paths,
             pass_env,
             diagnostics,
         })
@@ -373,6 +378,74 @@ fn expand_bind_source_path(
     } else {
         Ok(workspace_dir.join(path))
     }
+}
+
+/// Resolves `docker.hiddenPaths` to the real workspace entries to mask.
+///
+/// Symlinks are followed so the mask covers the entry holding the
+/// content rather than only one of its names. Links leaving the workspace
+/// need no mask because their destination is not mounted. Entries beneath
+/// an already hidden directory are dropped: Docker cannot create a mount
+/// point inside that directory's read-only mask.
+fn resolve_hidden_paths(
+    hidden_paths: &[DockerHiddenPath],
+    workspace_dir: &Path,
+) -> Result<(Vec<ResolvedDockerHiddenPath>, Vec<Diagnostic>), DockerExecutionError> {
+    if hidden_paths.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let workspace =
+        fs::canonicalize(workspace_dir).map_err(DockerExecutionError::WorkspaceResolutionFailed)?;
+
+    let mut diagnostics = Vec::new();
+    let mut existing = BTreeSet::new();
+    for hidden in hidden_paths {
+        match fs::canonicalize(workspace.join(hidden.as_str())) {
+            Ok(canonical) => {
+                if let Ok(relative) = canonical.strip_prefix(&workspace) {
+                    existing.insert(relative.to_path_buf());
+                }
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                diagnostics.push(Diagnostic::DockerHiddenPathNotFound(
+                    hidden.as_str().to_string(),
+                ));
+            }
+            Err(err) => {
+                return Err(DockerExecutionError::HiddenPathResolutionFailed {
+                    hidden_path: hidden.as_str().to_string(),
+                    detail: err.to_string(),
+                });
+            }
+        }
+    }
+
+    let resolved = existing
+        .iter()
+        .filter(|path| {
+            !path
+                .ancestors()
+                .skip(1)
+                .any(|ancestor| existing.contains(ancestor))
+        })
+        .map(|path| {
+            let relative = path
+                .to_str()
+                .filter(|relative| !relative.is_empty() && !relative.contains(['\n', '\r']))
+                .ok_or_else(|| DockerExecutionError::HiddenPathResolutionFailed {
+                    hidden_path: path.display().to_string(),
+                    detail: "it resolves to the workspace itself or to a name Docker cannot mount"
+                        .to_string(),
+                })?
+                .to_string();
+            Ok(if workspace.join(path).is_dir() {
+                ResolvedDockerHiddenPath::Directory(relative)
+            } else {
+                ResolvedDockerHiddenPath::File(relative)
+            })
+        })
+        .collect::<Result<Vec<_>, DockerExecutionError>>()?;
+    Ok((resolved, diagnostics))
 }
 
 #[cfg(unix)]
@@ -872,6 +945,62 @@ volumes:
                 },
             ]
         );
+    }
+
+    fn hidden(paths: &[&str]) -> Vec<DockerHiddenPath> {
+        paths.iter().map(|path| path.parse().unwrap()).collect()
+    }
+
+    #[test]
+    fn resolves_hidden_paths_dropping_nested_entries_and_reporting_missing_ones() {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join(".env"), "A=1").unwrap();
+        fs::create_dir(dir.path().join("secrets")).unwrap();
+        fs::write(dir.path().join("secrets/k.pem"), "key").unwrap();
+
+        let (resolved, diagnostics) = resolve_hidden_paths(
+            &hidden(&["secrets/k.pem", "secrets", ".env", "./.env", "missing"]),
+            dir.path(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            resolved,
+            vec![
+                ResolvedDockerHiddenPath::File(".env".to_string()),
+                ResolvedDockerHiddenPath::Directory("secrets".to_string()),
+            ]
+        );
+        assert_eq!(
+            diagnostics,
+            vec![Diagnostic::DockerHiddenPathNotFound("missing".to_string())]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hides_symlink_destination_and_ignores_links_leaving_the_workspace() {
+        use std::os::unix::fs::symlink;
+
+        let dir = TempDir::new().unwrap();
+        let outside = TempDir::new().unwrap();
+        fs::write(dir.path().join("real.env"), "A=1").unwrap();
+        symlink("real.env", dir.path().join(".env")).unwrap();
+        symlink(outside.path(), dir.path().join("external")).unwrap();
+        symlink(".", dir.path().join("self")).unwrap();
+
+        let (resolved, diagnostics) =
+            resolve_hidden_paths(&hidden(&[".env", "external"]), dir.path()).unwrap();
+
+        assert_eq!(
+            resolved,
+            vec![ResolvedDockerHiddenPath::File("real.env".to_string())]
+        );
+        assert!(diagnostics.is_empty());
+        assert!(matches!(
+            resolve_hidden_paths(&hidden(&["self"]), dir.path()),
+            Err(DockerExecutionError::HiddenPathResolutionFailed { .. })
+        ));
     }
 
     #[test]

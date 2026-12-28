@@ -59,12 +59,21 @@ pub enum ResolvedDockerVolumeMount {
     },
 }
 
+/// Existing `docker.hiddenPaths` entry, as a symlink-free path relative
+/// to the workspace root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResolvedDockerHiddenPath {
+    File(String),
+    Directory(String),
+}
+
 /// Host-resolved Docker runtime options passed from the infrastructure
 /// boundary into [`build_docker_run_arguments`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ResolvedDockerRuntimeOptions {
     pub user: ResolvedDockerUser,
     pub volumes: Vec<ResolvedDockerVolumeMount>,
+    pub hidden_paths: Vec<ResolvedDockerHiddenPath>,
     pub pass_env: Vec<EnvVarName>,
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -242,10 +251,19 @@ pub fn classify_docker_info_failure(stderr: &str) -> DockerExecutionError {
     })
 }
 
+/// Renders one `key=value` field of a `--mount` specification, quoting
+/// it according to Go's `encoding/csv` rules when it contains `,` or `"`.
+fn format_docker_mount_field(key: &str, value: &str) -> String {
+    if value.contains([',', '"']) {
+        format!("\"{key}={}\"", value.replace('"', "\"\""))
+    } else {
+        format!("{key}={value}")
+    }
+}
+
 /// Formats a `docker run --mount` specification for bind-mounting a host
-/// absolute path onto `target`, quoting the source field according to
-/// Go's `encoding/csv` rules when it contains `,` or `"`, and safely
-/// supporting `:` in host directory names.
+/// absolute path onto `target`, safely supporting `:`, `,`, and `"` in
+/// host directory names.
 fn format_docker_bind_mount_spec(
     host_absolute_path: &str,
     target: &str,
@@ -261,17 +279,25 @@ fn format_docker_bind_mount_spec(
         ));
     }
 
-    let source_field = if host_absolute_path.contains([',', '"']) {
-        let escaped = host_absolute_path.replace('"', "\"\"");
-        format!("\"source={escaped}\"")
-    } else {
-        format!("source={host_absolute_path}")
-    };
-
+    let source_field = format_docker_mount_field("source", host_absolute_path);
     let readonly_suffix = if readonly { ",readonly" } else { "" };
     Ok(format!(
         "type=bind,{source_field},target={target}{readonly_suffix}"
     ))
+}
+
+/// Formats the read-only mount that conceals a workspace entry: files
+/// read as empty through `/dev/null`, directories through an empty tmpfs.
+fn format_docker_hidden_path_mount_spec(
+    hidden_path: &ResolvedDockerHiddenPath,
+    workdir: &str,
+) -> String {
+    let (mount_source, relative) = match hidden_path {
+        ResolvedDockerHiddenPath::File(relative) => ("type=bind,source=/dev/null", relative),
+        ResolvedDockerHiddenPath::Directory(relative) => ("type=tmpfs", relative),
+    };
+    let target_field = format_docker_mount_field("target", &format!("{workdir}/{relative}"));
+    format!("{mount_source},{target_field},readonly")
 }
 
 /// Formats a `docker run --mount` specification for a named Docker volume.
@@ -357,6 +383,14 @@ pub fn build_docker_run_arguments(
         };
         args.push("--mount".to_string());
         args.push(spec);
+    }
+
+    for hidden_path in &resolved.hidden_paths {
+        args.push("--mount".to_string());
+        args.push(format_docker_hidden_path_mount_spec(
+            hidden_path,
+            config.workdir.as_str(),
+        ));
     }
 
     args.push("-w".to_string());
@@ -609,7 +643,7 @@ user: host
                     readonly: true,
                 },
             ],
-            diagnostics: Vec::new(),
+            ..ResolvedDockerRuntimeOptions::default()
         };
         let image: DockerImageReference = "lazynix-docker-devshell:hash123".parse().unwrap();
 
@@ -647,6 +681,45 @@ user: host
                 "-w",
                 "/workspace",
                 "lazynix-docker-devshell:hash123",
+            ]
+        );
+    }
+
+    #[test]
+    fn masks_hidden_files_and_directories_read_only_under_workdir() {
+        let config: DockerContainerConfig = serde_yaml::from_str("workdir: /app").unwrap();
+        let resolved = ResolvedDockerRuntimeOptions {
+            hidden_paths: vec![
+                ResolvedDockerHiddenPath::File(".env".to_string()),
+                ResolvedDockerHiddenPath::File("a,\"b".to_string()),
+                ResolvedDockerHiddenPath::Directory("config/secrets".to_string()),
+            ],
+            ..ResolvedDockerRuntimeOptions::default()
+        };
+        let image: DockerImageReference = "lazynix-docker-devshell:hash123".parse().unwrap();
+
+        let args = build_docker_run_arguments(&DockerRunInvocationPlan {
+            host_workspace_absolute_path: "/repo",
+            image_reference: &image,
+            container_config: &config,
+            resolved_options: &resolved,
+            stdio_is_interactive_tty: false,
+            command_mode: DockerContainerCommandMode::InteractiveShell,
+        })
+        .unwrap();
+
+        let mounts: Vec<&str> = args
+            .windows(2)
+            .filter(|pair| pair[0] == "--mount")
+            .map(|pair| pair[1].as_str())
+            .collect();
+        assert_eq!(
+            mounts,
+            vec![
+                "type=bind,source=/repo,target=/app",
+                "type=bind,source=/dev/null,target=/app/.env,readonly",
+                "type=bind,source=/dev/null,\"target=/app/a,\"\"b\",readonly",
+                "type=tmpfs,target=/app/config/secrets,readonly",
             ]
         );
     }

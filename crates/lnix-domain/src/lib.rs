@@ -25,8 +25,9 @@ pub mod service;
 pub use definition::{
     DevShell, DevShellDefinition, DevShellRuntime, DevShellRuntimeOverride, DockerContainerConfig,
     DockerVolumeMount, DotenvEntry, Env, EnvVar, Package, PackageEntry, PinnedPackageEntry,
-    Settings, TaskDef, diagnose_docker_discarded_port_mappings, diagnose_docker_host_bind_mounts,
-    diagnose_docker_unmounted_host_paths, resolve_effective_dev_shell_runtime, validate_config,
+    Settings, TaskDef, diagnose_docker_discarded_port_mappings, diagnose_docker_hidden_paths,
+    diagnose_docker_host_bind_mounts, diagnose_docker_unmounted_host_paths,
+    resolve_effective_dev_shell_runtime, validate_config,
 };
 pub use error::{
     ConfigError, Diagnostic, DockerExecutionError, DockerImageBuildFailureDetail, FlakeError,
@@ -38,10 +39,11 @@ pub use service::diff::summarize_line_diff;
 pub use service::docker_runtime::{
     BuiltNixDockerArchive, DOCKER_DEVSHELL_DEFAULT_TAG, DOCKER_DEVSHELL_IMAGE_NAME,
     DOCKER_FLAKE_PACKAGE_INSTALLABLE, DOCKER_NON_ROOT_HOME_DIR, DockerContainerCommandMode,
-    DockerRunInvocationPlan, ResolvedDockerRuntimeOptions, ResolvedDockerUser,
-    ResolvedDockerVolumeMount, build_docker_run_arguments, classify_docker_daemon_failure,
-    classify_docker_image_build_failure, classify_docker_info_failure,
-    parse_nix_docker_build_output, resolve_loaded_docker_image_reference,
+    DockerRunInvocationPlan, ResolvedDockerHiddenPath, ResolvedDockerRuntimeOptions,
+    ResolvedDockerUser, ResolvedDockerVolumeMount, build_docker_run_arguments,
+    classify_docker_daemon_failure, classify_docker_image_build_failure,
+    classify_docker_info_failure, parse_nix_docker_build_output,
+    resolve_loaded_docker_image_reference,
 };
 pub use service::flake::render_flake;
 pub use service::lint::{
@@ -50,7 +52,8 @@ pub use service::lint::{
 };
 pub use service::task::{TaskSummary, cli_args_would_be_dropped, interpolate_command, list_tasks};
 pub use values::{
-    CommitSha, DockerBindSourcePath, DockerContainerUser, DockerImageReference, DockerNetworkMode,
-    DockerPortMapping, DockerTargetArch, DockerTargetOs, DockerVolumeName, DockerVolumeTargetPath,
-    DockerWorkdirPath, EnvVarName, PackageName, PackageVersion, RegistryUrl, TaskName,
+    CommitSha, DockerBindSourcePath, DockerContainerUser, DockerHiddenPath, DockerImageReference,
+    DockerNetworkMode, DockerPortMapping, DockerTargetArch, DockerTargetOs, DockerVolumeName,
+    DockerVolumeTargetPath, DockerWorkdirPath, EnvVarName, PackageName, PackageVersion,
+    RegistryUrl, TaskName,
 };

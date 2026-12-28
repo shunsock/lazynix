@@ -91,6 +91,11 @@ pub enum ParseError {
         "Invalid Docker bind mount source path: '{0}'. Source path must be non-empty, must not contain NUL or newline characters, and must not start with '$' (environment variables are not expanded; use '~/' for the home directory)"
     )]
     InvalidDockerBindSourcePath(String),
+
+    #[error(
+        "Invalid docker.hiddenPaths entry: '{0}'. Expected a file or directory inside the workspace, relative to lazynix.yaml (e.g. '.env', 'config/secrets'), without '..', '~', '$', or glob characters ('*', '?')"
+    )]
+    InvalidDockerHiddenPath(String),
 }
 
 /// Raised by [`crate::validate_config`] for constraints that span
@@ -149,6 +154,11 @@ pub enum ValidationError {
         "Environment variable '{0}' cannot be listed in docker.passEnv because LazyNix or the Docker image already sets it inside the container (reserved: HOME, PATH, SSL_CERT_FILE, NIX_SSL_CERT_FILE, LAZYNIX_TEST_MODE)"
     )]
     ReservedDockerPassEnv(String),
+
+    #[error(
+        "Docker volume mount target '{target}' lies inside '{hidden_path}', which docker.hiddenPaths hides; remove one of the two"
+    )]
+    DockerVolumeTargetInsideHiddenPath { target: String, hidden_path: String },
 }
 
 /// The two pinned `(name, version)` pairs that encoded to the same flake
@@ -198,6 +208,15 @@ pub enum Diagnostic {
     /// An optional `docker.volumes` bind mount source does not exist on
     /// the host and will be skipped.
     DockerOptionalBindMountSkipped { source: String, target: String },
+    /// A `docker.hiddenPaths` entry does not exist on the host, so
+    /// nothing is hidden.
+    DockerHiddenPathNotFound(String),
+    /// A dotenv entry is concealed by `docker.hiddenPaths`, so its
+    /// variables are not loaded inside the container.
+    DockerHiddenDotenvPath(String),
+    /// A shellAlias entry is concealed by `docker.hiddenPaths`, so its
+    /// aliases are not loaded inside the container.
+    DockerHiddenShellAliasPath(String),
 }
 
 impl std::fmt::Display for Diagnostic {
@@ -240,6 +259,18 @@ impl std::fmt::Display for Diagnostic {
             Diagnostic::DockerOptionalBindMountSkipped { source, target } => write!(
                 f,
                 "Optional Docker bind mount source '{source}' (target '{target}') does not exist on the host and will be skipped"
+            ),
+            Diagnostic::DockerHiddenPathNotFound(path) => write!(
+                f,
+                "docker.hiddenPaths entry '{path}' does not exist on the host, so nothing is hidden; if it is created while the container is running, the container can read it"
+            ),
+            Diagnostic::DockerHiddenDotenvPath(path) => write!(
+                f,
+                "Dotenv path '{path}' is hidden by docker.hiddenPaths, so its variables will not be loaded inside the Docker container"
+            ),
+            Diagnostic::DockerHiddenShellAliasPath(path) => write!(
+                f,
+                "Shell alias path '{path}' is hidden by docker.hiddenPaths, so its aliases will not be loaded inside the Docker container"
             ),
         }
     }
@@ -375,6 +406,9 @@ pub enum DockerExecutionError {
         host_source: String,
         resolved_path: String,
     },
+
+    #[error("Failed to resolve docker.hiddenPaths entry '{hidden_path}': {detail}")]
+    HiddenPathResolutionFailed { hidden_path: String, detail: String },
 
     #[error("Failed to resolve Docker bind mount source '{host_source}': {detail}")]
     BindMountResolutionFailed { host_source: String, detail: String },
