@@ -104,7 +104,7 @@ For real-world projects, these are also worth a look:
 
 - [Pin exact package versions](example/pinned/lazynix.yaml): fix the versions of the packages in your development shell.
 - [Use Docker as the runtime](example/docker/lazynix.yaml): run your DevShell on Docker.
-- [Run a coding agent safely](example/coding_agent/README.md): isolate an agent in Docker and hide your secrets from it.
+- [Run a coding agent safely](example/coding_agent/README.md): isolate Claude Code or Codex CLI in Docker and hide your secrets from it.
 
 ### Enter the Development Shell
 

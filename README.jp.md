@@ -102,7 +102,7 @@ git add lazynix.yaml flake.nix
 
 - [パッケージのバージョンを完全に固定する](example/pinned/lazynix.yaml): 開発シェルに入れるパッケージのバージョンを固定できます。
 - [ランタイムをDockerに変更する](example/docker/lazynix.yaml): DevShellのランタイムとしてDockerを選択できます。
-- [コーディングエージェントを安全に動かす](example/coding_agent/README.jp.md): エージェントをDockerで隔離し、秘密情報を隠す例です。
+- [コーディングエージェントを安全に動かす](example/coding_agent/README.jp.md): Claude CodeやCodex CLIをDockerで隔離し、秘密情報を隠す例です。
 
 
 ### 開発シェルを起動する

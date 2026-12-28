@@ -2,32 +2,46 @@
 
 [English](./README.md)
 
-コーディングエージェント ([Codex CLI](https://github.com/openai/codex)) を Docker コンテナの中で動かす例です。
+コーディングエージェントを Docker コンテナの中で動かす例です。
 エージェントから見えるのは、ワークスペースと、設定に書いたホストのパスと環境変数だけです。秘密情報は隠せます。
+
+| ディレクトリ | エージェント |
+| ------------ | ------------ |
+| [claude_code](./claude_code/lazynix.yaml) | [Claude Code](https://code.claude.com/docs/ja/overview) |
+| [codex](./codex/lazynix.yaml) | [Codex CLI](https://github.com/openai/codex) |
 
 ## 必要なもの
 
 - [Nix](https://nixos.org/download/)
 - Docker (Docker Desktop、OrbStack、Colima、`dockerd` のいずれか)
-- OpenAI の API キー
+- Claude Code を使う場合: Claude のサブスクリプションか、Anthropic の API キー
+- Codex CLI を使う場合: OpenAI の API キー
+
+macOS で Claude Code を使うには、Nix の Linux builder も必要です。
+`claude-code` は unfree パッケージで、Nix の公式バイナリキャッシュに無いためです。
 
 `lnix` コマンドのインストールは、[インストール方法](../../README.jp.md#インストール方法)を参照してください。
 
 ## 設定
 
+Claude Code 用の設定です。[Codex CLI 用の設定](./codex/lazynix.yaml)も、隔離の方法は同じです。
+違うのは、パッケージ、ログイン方法、環境変数だけです。
+
 ```yaml
 devShell:
+  allowUnfree: true
   runtime: docker
   docker:
     user: host
     passEnv:
-      - OPENAI_API_KEY
+      - ANTHROPIC_API_KEY
+      - CLAUDE_CODE_OAUTH_TOKEN
     hiddenPaths:
       - secret.env
     volumes:
       - type: volume
-        source: lazynix-example-codex-home
-        target: /home/lazynix/.codex
+        source: lazynix-example-claude-home
+        target: /home/lazynix/.claude
       - type: bind
         source: ./lazynix.yaml
         target: /workspace/lazynix.yaml
@@ -46,19 +60,23 @@ devShell:
     stable:
       - name: git
     unstable:
-      - name: codex
+      - name: claude-code
     pinned: []
+  env:
+    envvar:
+      - name: CLAUDE_CONFIG_DIR
+        value: /home/lazynix/.claude
   task:
     login:
-      description: "Save the API key in the Codex volume"
+      description: "Sign in and keep the login in the Claude Code volume"
       commands:
-        - "printenv OPENAI_API_KEY | codex login --with-api-key"
+        - "claude auth login"
     agent:
-      description: "Give one instruction to Codex"
+      description: "Give one instruction to Claude Code"
       commands:
-        - "codex exec --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox {{.CLI_ARGS}}"
+        - "claude --dangerously-skip-permissions -p {{.CLI_ARGS}}"
   test:
-    - "codex --version"
+    - "claude --version"
     - "test ! -s secret.env"
     - "test ! -w lazynix.yaml"
 ```
@@ -68,18 +86,45 @@ devShell:
 | `user: host` | エージェントが書いたファイルの所有者を、root ではなく自分にする |
 | `passEnv` | 書いた環境変数だけをコンテナに渡す |
 | `hiddenPaths` | ワークスペースの中にある秘密情報を隠す |
-| `type: volume` | コンテナを消しても Codex のログインを残す |
+| `type: volume` | コンテナを消してもログインを残す |
 | `readonly: true` | エージェントによる隔離設定の書き換えと、Git フックの仕込みを防ぐ |
+| `CLAUDE_CONFIG_DIR` | Claude Code の設定をすべて volume の中に置く |
 
 `secret.env` にはダミーの値が入っていて、隠れる様子を確かめられます。
 自分のプロジェクトでは、`.env` のような実際の秘密情報を書いてください。
 
 ## 使い方
 
-次のコマンドは、**このディレクトリ** (`example/coding_agent`) で実行してください。
+次のコマンドは、このリポジトリを clone し、その最上位で実行してください。
+
+### Claude Code
 
 ```bash
+cd example/coding_agent/claude_code
+
 # 隔離を確かめる (秘密情報の中身が見えず、lazynix.yaml に書き込めない)
+nix run github:shunsock/lazynix -- test
+
+# Claude のサブスクリプションでログインする (初回だけ)
+nix run github:shunsock/lazynix -- task login
+
+# 指示を 1 つ出す
+nix run github:shunsock/lazynix -- task agent "Write a hello world script in bash"
+
+# コンテナに入り、対話形式で `claude` を使う
+nix run github:shunsock/lazynix -- develop
+```
+
+ログインの代わりに、ホストで環境変数を設定しても使えます。
+使えるのは `ANTHROPIC_API_KEY` か、`claude setup-token` で作った `CLAUDE_CODE_OAUTH_TOKEN` です。
+`ANTHROPIC_API_KEY` はサブスクリプションより優先されます。サブスクリプションを使う場合は設定を外してください。
+
+### Codex CLI
+
+```bash
+cd example/coding_agent/codex
+
+# 隔離を確かめる
 nix run github:shunsock/lazynix -- test
 
 # API キーを Docker の volume に保存する (初回だけ)
@@ -88,37 +133,31 @@ nix run github:shunsock/lazynix -- task login
 
 # 指示を 1 つ出す
 nix run github:shunsock/lazynix -- task agent "Write a hello world script in bash"
-
-# コンテナに入り、対話形式で `codex` を使う
-nix run github:shunsock/lazynix -- develop
 ```
 
-`agent` タスクは、Codex 自身の承認とサンドボックスを無効にします。代わりにコンテナが隔離を担います。
+`agent` タスクは、エージェント自身の承認を無効にします。代わりにコンテナが隔離を担います。
 `--nix` を付けるとホスト上で直接動くため、このタスクには付けないでください。
 
 ## 守られるもの
 
 - 隠したファイルは中身が 0 バイトに見え、隠したディレクトリには何も入っていないように見えます。隠したファイルへの書き込みは捨てられ、隠したディレクトリへの書き込みは失敗します。ホスト側のファイルは変わりません。
 - `hiddenPaths` には、`lazynix.yaml` からの相対パスを 1 つずつ書きます。`**/.env` のように `*` や `?` を含むパスはエラーになります。存在しないパスには警告だけを表示します。
-- `.git` の読み取り専用マウントは、このディレクトリに `.git` が無いため `optional` にしています。リポジトリの最上位に `lazynix.yaml` を置くと有効になります。
-- `git push -u` のように `.git/config` を書き換えるコマンドは、コンテナの中では失敗します。
+- `.git` の読み取り専用マウントは、example のディレクトリに `.git` が無いため `optional` にしています。リポジトリの最上位に `lazynix.yaml` を置くと有効になります。
+- このマウントが有効なとき、`git push -u` のように `.git/config` を書き換えるコマンドはコンテナの中で失敗します。
 
 ## 守られないもの
 
 - `hiddenPaths` が効くのは Docker で動かすときだけです。`lnix develop --nix` では隠れません。
-- 渡した API キーは、エージェントから読めます。利用額に上限を付けたキーを使ってください。
+- 渡した API キーと volume に保存したログインは、エージェントから読めます。信頼できるリポジトリだけで使い、API キーには利用額の上限を付けてください。
 - 既定の `network: bridge` では、エージェントが読めるものはすべて外部へ送信できます。
 - Git の履歴は読めます。一度でもコミットした秘密情報は守れません。Git で管理しているファイルを隠すと、コンテナの中では変更または削除されたように見えます。
 - 隠したファイルと読み取り専用のファイルを除き、ワークスペースのファイルは書き換えられます。ホストで実行する前に、変更内容を確認してください。
-- Git の worktree と submodule では、`.git` をマウントできず LazyNix がエラーで停止します。通常の clone で使ってください。
+- Git の worktree と submodule の最上位では、`.git` をマウントできず LazyNix がエラーで停止します。通常の clone で使ってください。
 
 ## ほかのエージェントを使う
 
-パッケージの `codex` を、目的のエージェントのパッケージに置き換えてください。
+`package.unstable` のパッケージを、目的のエージェントのパッケージに置き換えてください。
 `passEnv`、volume の `target`、タスクも、そのエージェントに合わせて変更します。
-
-`claude-code` は unfree パッケージなので、`allowUnfree: true` も必要です。
-Nix の公式バイナリキャッシュに無いため、macOS でビルドするには Linux builder が必要です。
 
 ## 参考
 
