@@ -212,4 +212,4 @@ Dependencies flow one way from `lnix` down to `lnix-domain`, with `lnix-infra` c
 
 ## Note
 
-Design documents that go deeper than this overview are maintained under `document/jp/design/` in Japanese only. See for example `document/jp/design/version-pinning.md` for the pinning workflow.
+Design documents that go deeper than this overview are maintained under `document/jp/design/` in Japanese only. See for example `document/jp/design/version_pinning.md` for the pinning workflow.

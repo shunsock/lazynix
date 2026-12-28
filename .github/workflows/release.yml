@@ -32,8 +32,8 @@ jobs:
       - name: Get version from Cargo.toml
         id: version
         run: |
-          chmod +x scripts/get-version.sh
-          VERSION=$(./scripts/get-version.sh)
+          chmod +x scripts/get_version.sh
+          VERSION=$(./scripts/get_version.sh)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Version: $VERSION"
 

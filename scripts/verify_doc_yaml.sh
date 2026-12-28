@@ -2,12 +2,12 @@
 set -euo pipefail
 
 # SEE: crates/lnix-infra/tests/verify_doc_yaml_test.rs
-# CONSTRAINT: document/jp/design/version-pinning.md is excluded because
-# its "Before (v0.2.0)" block is intentionally in the pre-v0.3.0 schema.
+# CONSTRAINT: version_pinning.md は検査から除外しなくてはならない。
+# REASON: v0.3.0 より前のスキーマを意図的に載せているため。
 
 usage() {
 	cat <<'EOF' >&2
-Usage: verify-doc-yaml.sh [FILE ...]
+Usage: verify_doc_yaml.sh [FILE ...]
 
 Extract every ```yaml``` block whose first non-empty line starts with
 "devShell:" from each markdown FILE (default: shipped docs), then parse
@@ -55,7 +55,7 @@ else
 	mapfile -t files < <(default_files)
 fi
 
-excluded=$(normalize_path "document/jp/design/version-pinning.md")
+excluded=$(normalize_path "document/jp/design/version_pinning.md")
 kept=()
 for f in "${files[@]}"; do
 	if [[ "$(normalize_path "$f")" == "$excluded" ]]; then

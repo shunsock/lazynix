@@ -77,7 +77,7 @@ fn is_devshell_block(block: &str) -> bool {
 }
 
 /// Discover the documentation files whose YAML blocks are subject to
-/// validation. `document/jp/design/version-pinning.md` is excluded
+/// validation. `document/jp/design/version_pinning.md` is excluded
 /// wholesale: it contrasts the v0.2.0 bare-string schema against the
 /// v0.3.0 mapping schema, so its "Before" block is expected to be
 /// deliberately invalid.
@@ -90,7 +90,7 @@ fn discover_doc_files(root: &Path) -> Vec<PathBuf> {
     collect_markdown(&root.join("document"), &mut files);
     collect_markdown(&root.join("examples"), &mut files);
 
-    let excluded = root.join("document/jp/design/version-pinning.md");
+    let excluded = root.join("document/jp/design/version_pinning.md");
     files.retain(|p| p != &excluded);
     files.sort();
     files
