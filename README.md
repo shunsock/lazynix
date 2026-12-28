@@ -11,7 +11,7 @@ LazyNix gives you reproducible development shells, plus the tools to work with t
 
 - ❄️ **Reproducible**: LazyNix is powered by [Nix](https://nixos.org). Unlike with many other systems, adding a new dependency won't break your environment.
 - 🚀 **Easy to start**: Nix is a wonderful tool, but functional languages are unfamiliar to many people. With LazyNix, all you write is YAML.
-- 🗑 **Easy to throw away**: Everything LazyNix produces ends up in `flake.nix`. Once you want to customize things your own way, throw this tool away and switch to Nix!
+- 🗑 **Easy to throw away**: Everything LazyNix produces ends up in `flake.nix` and `flake.lock`. Once you want to customize things your own way, throw this tool away and switch to Nix!
 
 ## Installation
 

@@ -1,0 +1,85 @@
+name: Verify Examples Runtime
+
+# CONSTRAINT: トリガーは自身の変更と手動実行に限定しなくてはならない。
+# REASON: 外部サイトと Nix store の取得に依存し、無関係な PR を落とすため。
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/verify_examples_runtime.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci-example:
+    name: Run the CI example
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: examples/ci
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@2126ae7fc54c9df00dd18f7f18754393182c73cd  # v31.9.1
+
+      - name: Check that flake.nix is up to date
+        run: nix run github:shunsock/lazynix -- generate --check
+
+      - name: Build the DevShell and run tests
+        run: nix run github:shunsock/lazynix -- test
+
+  direnv-example:
+    name: Load the direnv example
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@2126ae7fc54c9df00dd18f7f18754393182c73cd  # v31.9.1
+
+      - name: Load the environment through the zsh hook
+        shell: nix shell nixpkgs#direnv nixpkgs#zsh --command zsh -f -e {0}
+        run: |
+          direnv allow examples/direnv
+          eval "$(direnv hook zsh)"
+          cd examples/direnv
+          _direnv_hook
+          python --version | grep -F "Python 3.12"
+          test "$PYTHONPATH" = ./src
+
+  links:
+    name: Check links in READMEs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@2126ae7fc54c9df00dd18f7f18754393182c73cd  # v31.9.1
+
+      - name: Check local and external links
+        run: >-
+          nix run nixpkgs#lychee --
+          --no-progress --verbose --max-retries 3
+          README.md README.jp.md 'examples/**/*.md'

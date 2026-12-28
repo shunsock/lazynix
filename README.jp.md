@@ -5,18 +5,19 @@
   <em>Providing reproducible environments for all developers</em>
 </p>
 
-LazyNix は 「再現可能な開発シェル」とその補助ツールです。
+LazyNixは「再現可能な開発シェル」とその補助ツールです。
 
 - ❄️ **再現可能**: LazyNixのバックエンドは[Nix](https://nixos.org)です。そのお陰で多くのシステムと異なり、新しい依存ライブラリを追加してもエラーを吐くことはありません。
 - 🚀 **始めやすい**: Nixは素晴らしいツールですが、関数型言語は多くの人にとって慣れないものです。LazyNixはYAMLで設定するだけで使えます。
-- 🗑 **捨てやすい**: LazyNixの全ての成果物は `flake.nix` に残ります。自分流にカスタマイズしやすくなったらこのツールを捨てて、Nixに乗り替えましょう!!
+- 🗑 **捨てやすい**: LazyNixの成果物は `flake.nix` と `flake.lock` に残ります。自分流にカスタマイズしたくなったらこのツールを捨てて、Nixに乗り換えましょう!!
 
 ## インストール方法
 
 [Nix](https://nixos.org/) を利用したインストールを**強く推奨**します。
+
 ### ❄️ Nix
 
-Nixが手元に無い場合は、[公式ページ (nixos.org)](https://nixos.org/download/) からインストールをしてください。
+Nixが手元に無い場合は、[公式ページ (nixos.org)](https://nixos.org/download/) からインストールしてください。
 
 ```bash
 # Install from GitHub
@@ -52,7 +53,7 @@ nix build # result/bin/lnix が成果物です
 lnix init
 ```
 
-このコマンドは２つのファイルを生成します:
+このコマンドは2つのファイルを生成します:
 
 - 📝 `lazynix.yaml` - 開発シェルの設定
 - ⚙️ `flake.nix` - 開発シェルの設定をコンパイルした成果物 (LazyNixを使う場合は編集してはいけません)
@@ -69,9 +70,9 @@ git add lazynix.yaml flake.nix
 
 - [始めの一歩](examples/getting-started/lazynix.yaml): 一番スタンダードな設定でPythonの開発環境を作る例です。
 
-実務で使う場合は、次の２つも確認すると良いでしょう。
+実務で使う場合は、次の2つも確認すると良いでしょう。
 
-- [パッケージのバージョンを完全に固定する](examples/pinned/lazynix.yaml): 開発シェルのバージョンを固定できます。
+- [パッケージのバージョンを完全に固定する](examples/pinned/lazynix.yaml): 開発シェルに入れるパッケージのバージョンを固定できます。
 - [ランタイムをDockerに変更する](examples/docker/lazynix.yaml): DevShellのランタイムとしてDockerを選択できます。
 
 
@@ -87,10 +88,10 @@ lnix develop
 
 1. `lazynix.yaml` を読む
 2. `lazynix.yaml` に対応する `flake.nix` を生成
-3. `--update` フラグが入力されているなら `flake.lock` を更新
+3. `--update` フラグが指定されているなら `flake.lock` を更新
 4. 開発シェルを起動
 
-3は地味に重要な部分です。`--update` フラグは依存関係のロックファイルを更新します。これはデフォルトではオフなので、更新するときは明示的に指定してください。(あるいは `lnix update` で開発シェルに入らずに実行可能です)
+手順3は地味に重要な部分です。`--update` フラグは依存関係のロックファイルを更新します。このフラグはデフォルトではオフなので、更新するときは明示的に指定してください。(`lnix update` を使うと、開発シェルに入らずにロックファイルを更新できます。)
 
 開発シェルに入らずにhelloを起動してみましょう。
 
