@@ -47,6 +47,7 @@ pub fn validate_config(config: &DevShellDefinition) -> Result<Vec<Diagnostic>, V
     let package = &config.dev_shell.package;
     reject_duplicate_package_names(package)?;
     reject_conflicting_docker_volumes(config)?;
+    reject_docker_volumes_inside_hidden_paths(config)?;
     reject_reserved_docker_pass_env(config)?;
 
     let mut diagnostics = Vec::new();
@@ -129,6 +130,37 @@ fn reject_conflicting_docker_volumes(config: &DevShellDefinition) -> Result<(), 
     Ok(())
 }
 
+/// Rejects `docker.volumes` entries mounted at or beneath a
+/// `docker.hiddenPaths` entry: Docker cannot create a mount point inside
+/// the read-only mask, and the intent to hide and to expose conflict.
+fn reject_docker_volumes_inside_hidden_paths(
+    config: &DevShellDefinition,
+) -> Result<(), ValidationError> {
+    let Some(docker) = &config.dev_shell.docker else {
+        return Ok(());
+    };
+    for mount in &docker.volumes {
+        let target = mount.target().as_str();
+        let Some(workspace_relative) = target
+            .strip_prefix(docker.workdir.as_str())
+            .and_then(|rest| rest.strip_prefix('/'))
+        else {
+            continue;
+        };
+        if let Some(hidden) = docker
+            .hidden_paths
+            .iter()
+            .find(|hidden| hidden.covers(workspace_relative))
+        {
+            return Err(ValidationError::DockerVolumeTargetInsideHiddenPath {
+                target: target.to_string(),
+                hidden_path: hidden.as_str().to_string(),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Container environment variables owned by the image or by LazyNix's
 /// `docker run` invocation. Forwarding the host value would break the
 /// container: `-e NAME` from `passEnv` follows LazyNix's own `-e` flags
@@ -183,6 +215,32 @@ pub fn diagnose_docker_unmounted_host_paths(config: &DevShellDefinition) -> Vec<
     }
 
     diagnostics
+}
+
+/// Finds `env.dotenv` and `shellAlias` entries concealed by
+/// `docker.hiddenPaths`, which the container therefore cannot load.
+pub fn diagnose_docker_hidden_paths(config: &DevShellDefinition) -> Vec<Diagnostic> {
+    let Some(docker) = &config.dev_shell.docker else {
+        return Vec::new();
+    };
+    let is_hidden = |path: &str| docker.hidden_paths.iter().any(|hidden| hidden.covers(path));
+
+    let dotenv = config
+        .dev_shell
+        .env
+        .iter()
+        .flat_map(|env| &env.dotenv)
+        .map(|entry| entry.path())
+        .filter(|path| is_hidden(path))
+        .map(|path| Diagnostic::DockerHiddenDotenvPath(path.to_string()));
+    let shell_alias = config
+        .dev_shell
+        .shell_alias
+        .iter()
+        .filter(|path| is_hidden(path))
+        .map(|path| Diagnostic::DockerHiddenShellAliasPath(path.clone()));
+
+    dotenv.chain(shell_alias).collect()
 }
 
 /// Finds `docker.ports` entries that Docker will silently discard
@@ -644,6 +702,41 @@ devShell:
         assert_rejects(
             &config,
             ValidationError::DockerVolumeTargetConflictsWithWorkdir("/app".to_string()),
+        );
+    }
+
+    #[test]
+    fn rejects_docker_volume_target_at_or_beneath_hidden_path() {
+        for target in ["/workspace/secrets", "/workspace/secrets/cache"] {
+            let config = parse(&format!(
+                "devShell:\n  docker:\n    hiddenPaths: [secrets]\n    volumes:\n      - {{type: volume, source: cache, target: {target}}}\n  package:\n    stable:\n      - name: bash\n"
+            ));
+            assert_rejects(
+                &config,
+                ValidationError::DockerVolumeTargetInsideHiddenPath {
+                    target: target.to_string(),
+                    hidden_path: "secrets".to_string(),
+                },
+            );
+        }
+
+        assert_valid(&parse(
+            "devShell:\n  docker:\n    hiddenPaths: [secrets]\n    volumes:\n      - {type: volume, source: cache, target: /workspace/secrets-cache}\n      - {type: volume, source: other, target: /data/secrets}\n  package:\n    stable:\n      - name: bash\n",
+        ));
+    }
+
+    #[test]
+    fn diagnoses_dotenv_and_shell_alias_concealed_by_hidden_paths() {
+        let config = parse(
+            "devShell:\n  docker:\n    hiddenPaths: [.env, private]\n  env:\n    dotenv: [./.env, .env.public]\n  shellAlias: [private/aliases.sh, aliases.sh]\n  package:\n    stable:\n      - name: bash\n",
+        );
+
+        assert_eq!(
+            diagnose_docker_hidden_paths(&config),
+            vec![
+                Diagnostic::DockerHiddenDotenvPath("./.env".to_string()),
+                Diagnostic::DockerHiddenShellAliasPath("private/aliases.sh".to_string()),
+            ]
         );
     }
 

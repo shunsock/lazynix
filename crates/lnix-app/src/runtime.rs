@@ -2,8 +2,8 @@
 
 use lnix_domain::{
     DevShellDefinition, DockerContainerConfig, DockerImageReference, ResolvedDockerRuntimeOptions,
-    diagnose_docker_discarded_port_mappings, diagnose_docker_host_bind_mounts,
-    diagnose_docker_unmounted_host_paths,
+    diagnose_docker_discarded_port_mappings, diagnose_docker_hidden_paths,
+    diagnose_docker_host_bind_mounts, diagnose_docker_unmounted_host_paths,
 };
 
 use crate::deps::Deps;
@@ -11,13 +11,14 @@ use crate::error::ApplicationError;
 use crate::event::UseCaseEvent;
 
 /// Emits non-fatal diagnostics for host-bound `dotenv` / `shellAlias`
-/// paths, discarded `docker.ports`, and host-escaping `docker.volumes`
-/// bind mounts whenever the effective execution runtime is Docker.
+/// paths, discarded `docker.ports`, host-escaping `docker.volumes`
+/// bind mounts, and files concealed by `docker.hiddenPaths` whenever the effective execution runtime is Docker.
 pub(crate) fn emit_docker_runtime_diagnostics(deps: &Deps, config: &DevShellDefinition) {
     let diagnostics = diagnose_docker_unmounted_host_paths(config)
         .into_iter()
         .chain(diagnose_docker_discarded_port_mappings(config))
-        .chain(diagnose_docker_host_bind_mounts(config));
+        .chain(diagnose_docker_host_bind_mounts(config))
+        .chain(diagnose_docker_hidden_paths(config));
     for diagnostic in diagnostics {
         deps.reporter
             .report(&UseCaseEvent::ConfigDiagnostic(diagnostic.to_string()));
@@ -25,7 +26,8 @@ pub(crate) fn emit_docker_runtime_diagnostics(deps: &Deps, config: &DevShellDefi
 }
 
 /// Resolves host-dependent Docker runtime options (`docker.user: host`,
-/// `docker.passEnv`, and `docker.volumes` bind paths) and reports any
+/// `docker.passEnv`, `docker.volumes` bind paths, and
+/// `docker.hiddenPaths`) and reports any
 /// non-fatal diagnostics (missing `passEnv` variables, skipped optional
 /// bind mounts) before image preparation.
 pub(crate) fn resolve_docker_runtime_options_with_events(

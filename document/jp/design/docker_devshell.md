@@ -35,6 +35,8 @@ LazyNix の `lazynix.yaml` から生成される `flake.nix` に、従来の `de
 | 10 | ビジネスロジックとシステムロジックの分離 | キャッシュタグ導出・`docker load` 出力解析・エラー分類・`docker run` 引数構築はすべて `lnix-domain` の純粋関数に置き、`lnix-infra` はサブプロセス起動・TTY 判定・パス正規化・ホスト UID/GID 取得・ホスト環境変数存在確認のみを担う |
 | 11 | 非 root 実行 (`docker.user`) | イメージに UID を埋め込まず、`--user <uid>:<gid>` + `-e HOME=/home/lazynix` で起動し、entrypoint 先頭で未登録 UID/GID を `/etc/passwd`・`/etc/group` へ動的追記する (OpenShift 方式) |
 | 12 | 追加マウント (`docker.volumes`) | 短縮文字列 (`"src:dst"`) を禁止し、`type: volume` / `type: bind` の構造化オブジェクトのみ許可する。ワークスペース外の `bind` にはセキュリティ・移植性警告を出す |
+| 13 | ワークスペース内の秘匿 (`docker.hiddenPaths`) | ワークスペースのマウントに、ファイルは `/dev/null`、ディレクトリは `tmpfs` を読み取り専用で重ねる。ホスト側のファイルは変更しない |
+| 14 | Git の所有者検査 | bind マウントの所有者はコンテナの UID と一致しないことがある。イメージの `/etc/gitconfig` で `docker.workdir` とその配下を `safe.directory` に登録する |
 
 ---
 
@@ -105,6 +107,7 @@ devShell:
 | `devShell.docker.user` | `DockerContainerUser` | `"root"` | コンテナ実行ユーザー。`"root"` / `"host"` (ホストの `uid:gid` を自動取得) / `"<uid>:<gid>"`。非 0 の UID 指定時は `HOME=/home/lazynix` を設定する |
 | `devShell.docker.passEnv` | `Vec<EnvVarName>` | `[]` | ホスト環境変数を `-e <NAME>` でコンテナへ明示的透過する (値は CLI 引数へ載せない)。ホストに未定義の変数は警告のみ出してスキップする。コンテナ側で LazyNix・イメージが設定する `HOME`・`PATH`・`SSL_CERT_FILE`・`NIX_SSL_CERT_FILE`・`LAZYNIX_TEST_MODE` は指定できない |
 | `devShell.docker.volumes` | `Vec<DockerVolumeMount>` | `[]` | 追加マウント一覧 (構造化オブジェクトのみ)。`type: volume` (`source`, `target`, `readonly`) または `type: bind` (`source`, `target`, `readonly`, `optional`) |
+| `devShell.docker.hiddenPaths` | `Vec<DockerHiddenPath>` | `[]` | コンテナから隠すファイルとディレクトリ。`lazynix.yaml` からの相対パスで書く。シンボリックリンクはリンク先を隠す。リンク先がワークスペース外なら、マウントされないため何もしない |
 
 > **非 root 実行とマウント先の権限**
 >
@@ -132,12 +135,13 @@ devShell:
 - `DockerVolumeName`: Docker Named Volume 命名規則 (`[a-zA-Z0-9][a-zA-Z0-9_.-]*`)。
 - `DockerVolumeTargetPath`: `/` 始まりの正規化絶対パスであり、`/nix`・`/bin`・`/sbin`・`/usr`・`/proc`・`/sys`・`/dev`・`/lib`・`/lib64` 配下および `/etc` 自体を禁止。
 - `DockerBindSourcePath`: 長さ 0 の文字列・スペースのみの文字列・NUL/改行文字・`$` 始まり (環境変数参照は展開しないため) を禁止したホスト側パス表現。
+- `DockerHiddenPath`: ワークスペース内を指す相対パス。`..`・`~` 始まり・`$` 始まり・`*`・`?`・制御文字を禁止する。展開されない記法を受理すると、隠したつもりのファイルが見えたままになるため。
 
 #### 設定 AST (`crates/lnix-domain/src/definition/`)
 
 - `DevShellRuntime`: `Nix` (default) | `Docker`
 - `DockerVolumeMount`: `#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]` の `Volume` / `Bind` enum。
-- `DockerContainerConfig`: `os`, `arch`, `workdir`, `network`, `ports`, `readonly`, `user`, `pass_env`, `volumes`、および純粋導出メソッド `explicit_nix_target_system()` / `explicit_docker_platform()`。
+- `DockerContainerConfig`: `os`, `arch`, `workdir`, `network`, `ports`, `readonly`, `user`, `pass_env`, `volumes`, `hidden_paths`、および純粋導出メソッド `explicit_nix_target_system()` / `explicit_docker_platform()`。
 - `DevShell`: `runtime: DevShellRuntime`, `docker: Option<DockerContainerConfig>`, `effective_docker_config()`。
 
 ### バリデーションルール
@@ -155,6 +159,10 @@ devShell:
 | `DockerBindSourcePath::try_from` | 長さ 0 の文字列、NUL・改行を含む、または `$` で始まる | `ParseError::InvalidDockerBindSourcePath(val)` |
 | `validate_config` | `docker.volumes` の `target` 重複、または `docker.workdir` との衝突 | `ValidationError::DuplicateDockerVolumeTarget` / `DockerVolumeTargetConflictsWithWorkdir` |
 | `validate_config` | `docker.passEnv` に予約変数 (`HOME`・`PATH`・`SSL_CERT_FILE`・`NIX_SSL_CERT_FILE`・`LAZYNIX_TEST_MODE`) を含む | `ValidationError::ReservedDockerPassEnv` |
+| `DockerHiddenPath::try_from` | ワークスペース内の相対パスでない、またはグロブ文字を含む | `ParseError::InvalidDockerHiddenPath(val)` |
+| `validate_config` | `docker.volumes` の `target` が `docker.hiddenPaths` と同じか、その配下にある | `ValidationError::DockerVolumeTargetInsideHiddenPath` |
+| `diagnose_docker_hidden_paths` | Docker 実行時に `env.dotenv` または `shellAlias` が `docker.hiddenPaths` で隠れている | `Diagnostic::DockerHiddenDotenvPath` / `Diagnostic::DockerHiddenShellAliasPath` (非致命の警告) |
+| `resolve_runtime_options` | `docker.hiddenPaths` のパスがホストに存在しない | `Diagnostic::DockerHiddenPathNotFound` (警告してスキップ) |
 | `diagnose_docker_unmounted_host_paths` | Docker 実行時に `env.dotenv` または `shellAlias` が `/`, `~/`, `..` 等のワークスペース外を指す | `Diagnostic::DockerUnmountedDotenvPath(path)` / `Diagnostic::DockerUnmountedShellAliasPath(path)` (非致命の警告) |
 | `diagnose_docker_host_bind_mounts` | Docker 実行時に `docker.volumes` の `type: bind` が `/`, `~/`, `..` 等のワークスペース外を指す | `Diagnostic::DockerBindMountOutsideWorkspace { source, target, readonly }` (セキュリティ・移植性警告) |
 | `resolve_runtime_options` | `docker.passEnv` にホスト未定義変数がある / `optional: true` の `bind` 元が存在しない | `Diagnostic::DockerMissingPassEnv` / `Diagnostic::DockerOptionalBindMountSkipped` (警告してスキップ) |
@@ -314,6 +322,7 @@ devShell:
             cat ${stablePackages.dockerTools.fakeNss}/etc/passwd > etc/passwd
             cat ${stablePackages.dockerTools.fakeNss}/etc/group > etc/group
             chmod 0666 etc/passwd etc/group
+            printf '[safe]\n\tdirectory = %s\n\tdirectory = %s\n' '/workspace' '/workspace/*' > etc/gitconfig
           '';
           config = {
             Entrypoint = [ "${lazynixDockerEntrypoint}/bin/lazynix-docker-entrypoint" ];

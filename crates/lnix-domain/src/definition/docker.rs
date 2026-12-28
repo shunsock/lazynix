@@ -1,9 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::values::{
-    DockerBindSourcePath, DockerContainerUser, DockerNetworkMode, DockerPortMapping,
-    DockerTargetArch, DockerTargetOs, DockerVolumeName, DockerVolumeTargetPath, DockerWorkdirPath,
-    EnvVarName,
+    DockerBindSourcePath, DockerContainerUser, DockerHiddenPath, DockerNetworkMode,
+    DockerPortMapping, DockerTargetArch, DockerTargetOs, DockerVolumeName, DockerVolumeTargetPath,
+    DockerWorkdirPath, EnvVarName,
 };
 
 /// Execution backend selected for the dev shell (`devShell.runtime`).
@@ -116,6 +116,10 @@ pub struct DockerContainerConfig {
 
     #[serde(default)]
     pub volumes: Vec<DockerVolumeMount>,
+
+    /// Workspace entries that appear empty inside the container.
+    #[serde(default)]
+    pub hidden_paths: Vec<DockerHiddenPath>,
 }
 
 impl DockerContainerConfig {
@@ -165,6 +169,7 @@ mod tests {
         assert_eq!(config.user, DockerContainerUser::Root);
         assert!(config.pass_env.is_empty());
         assert!(config.volumes.is_empty());
+        assert!(config.hidden_paths.is_empty());
         assert_eq!(config.explicit_nix_target_system(), None);
         assert_eq!(config.explicit_docker_arch(), None);
         assert_eq!(config.explicit_docker_platform(), None);

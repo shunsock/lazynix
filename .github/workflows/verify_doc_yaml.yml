@@ -34,7 +34,7 @@ permissions:
 jobs:
   verify-doc-yaml:
     name: verify-doc-yaml
-    runs-on: ubuntu-24.04
+    runs-on: ubicloud-standard-4
     timeout-minutes: 15
     permissions:
       contents: read

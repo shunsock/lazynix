@@ -28,8 +28,8 @@
           config.allowUnfree = true;
         };
         lazynixShellHookScript = ''
-            echo Python $(python --version) ready!
-            echo Go $(go version) ready!
+            echo $(python --version) ready!
+            echo $(go version) ready!
         '';
         lazynixDockerTargetSystem = builtins.replaceStrings [ "darwin" ] [ "linux" ] system;
         lazynixDockerStablePackages =
@@ -132,6 +132,7 @@
             cat ${stablePackages.dockerTools.fakeNss}/etc/passwd > etc/passwd
             cat ${stablePackages.dockerTools.fakeNss}/etc/group > etc/group
             chmod 0666 etc/passwd etc/group
+            printf '[safe]\n\tdirectory = %s\n\tdirectory = %s\n' '/workspace' '/workspace/*' > etc/gitconfig
           '';
           config = {
             Entrypoint = [ "${lazynixDockerEntrypoint}/bin/lazynix-docker-entrypoint" ];

@@ -296,6 +296,8 @@ pub(super) fn render_docker_package_output(
     let non_root_home_rel = DOCKER_NON_ROOT_HOME_DIR.trim_start_matches('/');
     let mount_point_commands = render_writable_mount_point_commands(&docker_config.volumes);
 
+    // NOTE: the bind-mounted workspace can appear owned by another UID,
+    // which makes git refuse it unless marked as a safe.directory.
     format!(
         r#"        packages.docker = {HOST_STABLE_PACKAGES_BINDING}.dockerTools.buildLayeredImage {{
           name = "{DOCKER_DEVSHELL_IMAGE_NAME}";
@@ -312,7 +314,8 @@ pub(super) fn render_docker_package_output(
             rm -f etc/passwd etc/group
             cat ${{{HOST_STABLE_PACKAGES_BINDING}.dockerTools.fakeNss}}/etc/passwd > etc/passwd
             cat ${{{HOST_STABLE_PACKAGES_BINDING}.dockerTools.fakeNss}}/etc/group > etc/group
-            chmod 0666 etc/passwd etc/group{mount_point_commands}
+            chmod 0666 etc/passwd etc/group
+            printf '[safe]\n\tdirectory = %s\n\tdirectory = %s\n' '{workdir}' '{workdir}/*' > etc/gitconfig{mount_point_commands}
           '';
           config = {{
             Entrypoint = [ "${{{DOCKER_ENTRYPOINT_BINDING}}}/bin/lazynix-docker-entrypoint" ];
@@ -374,6 +377,7 @@ mod tests {
         );
         assert!(output.contains("mkdir -p -m 1777 home/lazynix"));
         assert!(output.contains("chmod 0666 etc/passwd etc/group"));
+        assert!(output.contains("'/workspace' '/workspace/*' > etc/gitconfig"));
         assert!(output.contains("architecture = lazynixDockerStablePackages.go.GOARCH;"));
         assert!(output.contains("stablePackages.dockerTools.caCertificates"));
         assert!(output.contains("stablePackages.dockerTools.fakeNss"));
@@ -420,9 +424,10 @@ devShell:
         );
 
         let output = render_docker_package_output(&config, &[]);
-        assert!(output.contains(
-            "chmod 0666 etc/passwd etc/group\n            [ -d ./home ] || mkdir -m 1777 -- ./home"
-        ));
+        assert!(
+            output
+                .contains("> etc/gitconfig\n            [ -d ./home ] || mkdir -m 1777 -- ./home")
+        );
         assert!(output.contains(
             "[ -d ./home/lazynix/.cache/uv ] || mkdir -m 1777 -- ./home/lazynix/.cache/uv"
         ));
@@ -438,7 +443,7 @@ devShell:
 
         let output = render_docker_package_output(&config, &[]);
 
-        assert!(output.contains("chmod 0666 etc/passwd etc/group\n          '';"));
+        assert!(output.contains("> etc/gitconfig\n          '';"));
         assert!(!output.contains("mkdir -m 1777 --"));
     }
 

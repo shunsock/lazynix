@@ -108,6 +108,7 @@ fn yaml_template_documents_valid_docker_configuration() {
     assert_eq!(parsed.ports.len(), 1);
     assert_eq!(parsed.pass_env.len(), 1);
     assert_eq!(parsed.volumes.len(), 2);
+    assert_eq!(parsed.hidden_paths.len(), 1);
 }
 
 #[test]
