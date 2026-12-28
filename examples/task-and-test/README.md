@@ -1,5 +1,7 @@
 # Task and Test Example
 
+[日本語](./README.jp.md)
+
 This example demonstrates the two workflow primitives that `lazynix.yaml`
 exposes at the top of `devShell`:
 
@@ -61,6 +63,25 @@ nix run github:shunsock/lazynix -- task review tests/test_api.py::test_auth
 # Run the whole test suite (both `test:` entries in order)
 nix run github:shunsock/lazynix -- test
 ```
+
+### Listing Tasks
+
+Run `lnix task` without a name, or `lnix task --list`, to print the available tasks:
+
+```text
+Available tasks:
+  fmt     Format Python sources with ruff
+  review  Run a subset of pytest via CLI_ARGS
+```
+
+A misspelled task name prints the available names in the error message.
+
+### Behavior
+
+- `lnix test` runs every command even if one fails, then exits with a non-zero code
+  if any of them failed.
+- If you pass arguments to a task that has no `{{.CLI_ARGS}}` placeholder, LazyNix
+  prints a warning and runs the commands unchanged.
 
 ## `task:` vs `test:`
 

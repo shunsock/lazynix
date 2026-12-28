@@ -7,7 +7,7 @@ on:
     paths:
       - README.md
       - document/**
-      - examples/**/README.md
+      - examples/**/*.md
       - scripts/verify-doc-yaml.sh
       - Cargo.toml
       - Cargo.lock
@@ -20,7 +20,7 @@ on:
     paths:
       - README.md
       - document/**
-      - examples/**/README.md
+      - examples/**/*.md
       - scripts/verify-doc-yaml.sh
       - Cargo.toml
       - Cargo.lock

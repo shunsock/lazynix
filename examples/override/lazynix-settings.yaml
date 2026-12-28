@@ -1,0 +1,2 @@
+override-stable-package: "github:NixOS/nixpkgs/nixos-25.11"
+# override-unstable-package: "github:myorg/nixpkgs/custom-unstable"

@@ -1,0 +1,9 @@
+devShell:
+  allowUnfree: true
+  package:
+    stable:
+      - name: jq
+    unstable: []
+    pinned: []
+  shellHook:
+    - "echo jq $(jq --version) ready!"

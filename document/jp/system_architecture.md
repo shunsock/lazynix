@@ -205,7 +205,7 @@ LazyNix の約束は、生成された `flake.nix` を真実の情報源にで�
 フレイクジェネレーター（`crates/lnix-domain/src/service/flake/`）を変更したら、コミット前に必ず全サンプルを再生成してください。リポジトリのルートから次のように実行します。
 
 ```bash
-lnix -C examples/python generate
+lnix -C examples/getting-started generate
 # examples/ の各サブディレクトリに対して繰り返す
 ```
 

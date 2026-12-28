@@ -1,4 +1,6 @@
-# Python Example
+# Getting Started Example
+
+[日本語](./README.jp.md)
 
 ## Pre-Requirements
 
@@ -48,7 +50,7 @@ lnix run cli_you_added # installed lnix command
 using alias is powerful. you do not need install manually.
 
 ```shell
-alias lnix=nix run github:shunsock/lazynix
+alias lnix='nix run github:shunsock/lazynix --'
 ```
 
 ## You want to use lnix command directly, right?

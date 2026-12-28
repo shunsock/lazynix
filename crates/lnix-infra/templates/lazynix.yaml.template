@@ -55,7 +55,7 @@ devShell:
   # Optional: Environment variables configuration
   # Load variables from .env files and/or define them directly in YAML
   # Remove the comment marks (#) to use this feature
-  # See documentation: README.md "Configure Your Environment"
+  # See documentation: https://github.com/shunsock/lazynix/tree/main/examples/env
   # env:
   #   dotenv:
   #     - .env                    # Required: load fails if this file is missing
