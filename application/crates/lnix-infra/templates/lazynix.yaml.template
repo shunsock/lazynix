@@ -1,0 +1,92 @@
+devShell:
+  allowUnfree: true
+  # Optional: Default execution runtime ("nix" or "docker").
+  # Can also be switched per invocation with `--docker` or `--nix`.
+  # runtime: nix
+
+  # Optional: Isolated Docker container configuration (used when runtime is
+  # "docker" or `--docker` is passed on the CLI).
+  # Remove the comment marks (#) below to customize:
+  # docker:
+  #   os: linux
+  #   arch: x86_64
+  #   workdir: /workspace
+  #   network: bridge
+  #   readonly: false
+  #   user: host
+  #   ports:
+  #     - "127.0.0.1:8080:8080"
+  #   passEnv:
+  #     - GITHUB_TOKEN
+  #   volumes:
+  #     - type: volume
+  #       source: lazynix-cache
+  #       target: /home/lazynix/.cache
+  #     - type: bind
+  #       source: ~/.gitconfig
+  #       target: /home/lazynix/.gitconfig
+  #       readonly: true
+  #       optional: true
+  #   # Files and directories that appear empty inside the container
+  #   hiddenPaths:
+  #     - .env
+
+  package:
+    stable:
+      - name: hello
+    unstable: []
+    # Optional: Pin a package to a specific version (resolved via nix-versions).
+    # Each entry needs `name` and `version`, NOT a single string like `cowsay_3.0.0`.
+    # Find available versions with: lnix search <name>
+    # The resolved nixpkgs commit is embedded in the generated flake.nix,
+    # so subsequent runs skip the nix-versions call. This file stays untouched.
+    # To use: replace `pinned: []` below with the commented entries (remove the # marks)
+    pinned: []
+    #   - name: go
+    #     version: "1.21.13"
+  shellHook:
+    - "echo Welcome to LazyNix DevShell!"
+
+  # Optional: Load shell aliases from files
+  # Extracts alias definitions and loads them into the DevShell environment
+  # Remove the comment marks (#) to use this feature
+  # shellAlias:
+  #   - ./aliases.sh      # Relative path (resolved to $PWD/aliases.sh)
+  #   - ~/.bash_aliases   # Tilde expansion (resolved to $HOME/.bash_aliases)
+  #   - /etc/aliases.sh   # Absolute path (used as-is)
+
+  # Optional: Environment variables configuration
+  # Load variables from .env files and/or define them directly in YAML
+  # Remove the comment marks (#) to use this feature
+  # See documentation: https://github.com/shunsock/lazynix/tree/main/example/env
+  # env:
+  #   dotenv:
+  #     - .env                    # Required: load fails if this file is missing
+  #     - path: .env.local        # Optional: skipped when absent (gitignore this file)
+  #       optional: true
+  #   envvar:
+  #     - name: PYTHONPATH
+  #       value: ./src
+  #     - name: LOG_LEVEL
+  #       value: info
+
+  # Optional: Named workflows invoked via 'lnix task <name>'
+  # Each task has commands and an optional description
+  # Remove the comment marks (#) and add your own tasks
+  # task:
+  #   fmt:
+  #     description: "Format sources"
+  #     commands:
+  #       - "cargo fmt"
+  #   review:
+  #     description: "Run a subset of tests via CLI_ARGS"
+  #     commands:
+  #       - "cargo test {{.CLI_ARGS}}"
+
+  # Optional: Test commands executed by 'lnix test'
+  # Tests run sequentially in the development environment
+  # Remove the comment marks (#) and add your test commands
+  # test:
+  #   - pytest
+  #   - cargo test
+  #   - npm run test

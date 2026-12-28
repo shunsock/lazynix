@@ -29,11 +29,11 @@ jobs:
             exit 1
           fi
 
-      - name: Get version from Cargo.toml
+      - name: Get version from application/Cargo.toml
         id: version
         run: |
-          chmod +x scripts/get_version.sh
-          VERSION=$(./scripts/get_version.sh)
+          chmod +x tool/get_version.sh
+          VERSION=$(./tool/get_version.sh)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Version: $VERSION"
 

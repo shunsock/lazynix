@@ -26,15 +26,15 @@ result-*
 .direnv/
 result@
 
-examples/getting-started/flake.lock
+example/getting-started/flake.lock
 
 # LazyNix settings file (user-specific configuration)
 lazynix-settings.yaml
-!examples/override/lazynix-settings.yaml
+!example/override/lazynix-settings.yaml
 
 # Test artifacts: lnix tests may generate flake.nix inside the crate directory
-crates/lnix/flake.nix
-crates/lnix/lazynix.yaml
+application/crates/lnix/flake.nix
+application/crates/lnix/lazynix.yaml
 
 # LazyNix generated alias wrappers (created by devShell.shellAlias)
 .lazynix/

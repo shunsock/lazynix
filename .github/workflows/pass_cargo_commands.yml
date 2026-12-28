@@ -37,28 +37,28 @@ jobs:
         with:
           filters: |
             cli:
-              - crates/lnix/src/**/*.rs
-              - crates/lnix/tests/**/*.rs
+              - application/crates/lnix/src/**/*.rs
+              - application/crates/lnix/tests/**/*.rs
               # the binary embeds these via include_str! until #30
-              - crates/lnix-infra/templates/**
-              - crates/lnix/Cargo.toml
+              - application/crates/lnix-infra/templates/**
+              - application/crates/lnix/Cargo.toml
             app:
-              - crates/lnix-app/src/**/*.rs
-              - crates/lnix-app/Cargo.toml
+              - application/crates/lnix-app/src/**/*.rs
+              - application/crates/lnix-app/Cargo.toml
             domain:
-              - crates/lnix-domain/src/**/*.rs
-              - crates/lnix-domain/Cargo.toml
+              - application/crates/lnix-domain/src/**/*.rs
+              - application/crates/lnix-domain/Cargo.toml
             infra:
-              - crates/lnix-infra/src/**/*.rs
-              - crates/lnix-infra/tests/**/*.rs
-              - crates/lnix-infra/templates/**
-              - crates/lnix-infra/Cargo.toml
+              - application/crates/lnix-infra/src/**/*.rs
+              - application/crates/lnix-infra/tests/**/*.rs
+              - application/crates/lnix-infra/templates/**
+              - application/crates/lnix-infra/Cargo.toml
             any-crate:
-              - crates/*/src/**/*.rs
-              - crates/*/tests/**/*.rs
-              - crates/*/Cargo.toml
-              - Cargo.toml
-              - Cargo.lock
+              - application/crates/*/src/**/*.rs
+              - application/crates/*/tests/**/*.rs
+              - application/crates/*/Cargo.toml
+              - application/Cargo.toml
+              - application/Cargo.lock
 
   cargo-fmt-and-clippy:
     name: cargo fmt + clippy
@@ -68,6 +68,9 @@ jobs:
       contents: read
     needs: detect-changes
     if: needs.detect-changes.outputs.any-crate == 'true'
+    defaults:
+      run:
+        working-directory: application
     steps:
       - name: Checkout code
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
@@ -89,6 +92,8 @@ jobs:
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266  # v2
+        with:
+          workspaces: application
 
       - name: Run cargo fmt
         run: cargo fmt --all --check
@@ -117,6 +122,9 @@ jobs:
       contents: read
     needs: [detect-changes, cargo-fmt-and-clippy]
     if: needs.detect-changes.outputs.any-crate == 'true'
+    defaults:
+      run:
+        working-directory: application
     steps:
       - name: Checkout code
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
@@ -137,6 +145,8 @@ jobs:
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266  # v2
+        with:
+          workspaces: application
 
       # Tests spawn `nix eval` in parallel. Initialize the nix tarball
       # cache serially first, otherwise concurrent evaluations race on
