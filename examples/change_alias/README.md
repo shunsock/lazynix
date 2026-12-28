@@ -1,5 +1,7 @@
 # Shell Alias Example
 
+[日本語](./README.jp.md)
+
 Load alias definitions from a file with `shellAlias`, so everyone on the project
 shares the same shortcuts.
 
@@ -51,7 +53,20 @@ lnix run -- gs
 ## Notes
 
 - Each alias is also written as an executable wrapper under `.lazynix/aliases/bin`,
-  which is prepended to `$PATH`. Add `.lazynix/` to your `.gitignore`.
-- Wrappers run in a separate process, so an alias for a builtin such as `cd` or
-  `export` only affects your shell in interactive bash.
-- A wrapper cannot call another alias. Write the full command instead.
+  which is prepended to `$PATH`. This is how aliases work in `lnix run`, `lnix task`,
+  `lnix test`, zsh, and fish. Add `.lazynix/` to your `.gitignore`.
+- Variables such as `$USER` in an alias are expanded when the alias runs.
+- An alias that shadows its own command, such as `alias ls='ls --color=auto'`, does not recurse.
+- If `.lazynix/aliases/bin` is not writable, LazyNix silently skips the wrappers.
+
+## Limitations of the Wrappers
+
+Interactive bash loads the aliases natively, so only the third item applies there.
+
+1. A wrapper cannot call another alias. Write the full command instead.
+2. Wrappers run in a separate process, so an alias for a builtin such as `cd` or
+   `export` does not change the calling shell.
+3. An alias with an unbalanced quote fails with `unexpected EOF`.
+4. Wrappers are created only for names matching `[A-Za-z_][A-Za-z0-9_+-]*`.
+5. If you alias `bash`, `lnix test` cannot see your other aliases. The same goes for
+   `sh` and `lnix task`.

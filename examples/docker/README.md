@@ -1,5 +1,7 @@
 # Docker Isolation Example
 
+[日本語](./README.jp.md)
+
 Run the exact same Nix-defined DevShell inside an isolated Linux Docker container built via `dockerTools.buildLayeredImage`, or switch back to native `nix develop` on demand.
 
 ## Pre-Requirements
@@ -59,6 +61,15 @@ lnix develop --nix
 # In projects with `runtime: nix` (the default), opt into Docker per command
 lnix develop --docker
 ```
+
+## Notes
+
+- CLI flags take precedence over `runtime` in `lazynix.yaml`.
+- `arch` is optional and accepts `x86_64` (`amd64`) or `aarch64` (`arm64`).
+- Set `network: none` for full network isolation. Docker discards `ports` with `none`
+  and `host`, so LazyNix prints a warning when you combine them.
+- Nix `setupHook`s do not run in the image. Variables they would set, such as
+  `PKG_CONFIG_PATH` or `PYTHONPATH`, must be exported via `env.envvar` or `shellHook`.
 
 ## Escape Hatch (Pure Nix + Docker)
 

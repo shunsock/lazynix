@@ -100,13 +100,16 @@ lnix run -- hello
 
 ## LazyNixの他の機能を確認する
 
+すべてのexampleとコマンドの一覧は、[exampleのREADME](examples/README.jp.md)にあります。
+
 LazyNixの機能をフルに使いたい方はこちらもご覧ください。
 
 - [タスクランナーやテストの実行](examples/task-and-test/lazynix.yaml): タスクランナーやテストの機能があります。
+- [環境変数を設定する](examples/env/README.jp.md): dotenvファイルを読み込んだり、YAMLに変数を書いたりする例です。
 - [シェルのエイリアスを変更する](examples/change_alias/lazynix.yaml): Shell内での開発をカスタマイズしたい場合に有効です。
-- [direnvを組み合わせる](examples/direnv/README.md): direnvと組み合わせる例です。
-- [CIでビルド可能であることを確認する](examples/ci/README.md): `flake.nix` の再生成忘れや壊れた開発シェルをCIで検知する例です。
-- [Nixのchannelをオーバーライドする](examples/override/README.md): パッケージの取得元となるnixpkgsのchannelを差し替える例です。
+- [direnvを組み合わせる](examples/direnv/README.jp.md): direnvと組み合わせる例です。
+- [CIでビルド可能であることを確認する](examples/ci/README.jp.md): `flake.nix` の再生成忘れや壊れた開発シェルをCIで検知する例です。
+- [Nixのchannelをオーバーライドする](examples/override/README.jp.md): パッケージの取得元となるnixpkgsのchannelを差し替える例です。
 
 ## LazyNixで物足りなくなったら?
 

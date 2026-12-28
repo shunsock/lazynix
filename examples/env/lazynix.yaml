@@ -1,0 +1,16 @@
+devShell:
+  allowUnfree: true
+  env:
+    dotenv:
+      - ./development.env
+      - path: ./local.env
+        optional: true
+    envvar:
+      - name: PYTHONPATH
+        value: ./src
+      - name: DATABASE_URL
+        value: "postgres://user:pass@localhost/app?sslmode=disable&connect_timeout=5"
+      - name: PATH
+        value: $PWD/bin:$PATH
+  shellHook:
+    - "echo APP_ENV is $APP_ENV"

@@ -1,5 +1,7 @@
 # Pinned Example
 
+[日本語](./README.jp.md)
+
 This example demonstrates how to combine **stable** packages with a **pinned**
 package to build a dev shell that includes a specific version of a tool
 (here: Go `1.21.13`) that is no longer available in the current stable channel.
@@ -38,6 +40,21 @@ nix run github:shunsock/lazynix -- search go -v '>=1.21,<1.22'
 
 # Enter the dev shell (resolves and pins go 1.21.13 on first run)
 nix run github:shunsock/lazynix -- develop
+```
+
+## Loose Versions
+
+`version` also accepts a loose version such as `"3.11.x"`. LazyNix resolves it to a
+concrete version (e.g. `3.11.9`) and embeds that version in `flake.nix`.
+
+## Declare Each Package Only Once
+
+LazyNix rejects a package that is declared more than once, whether in two sections or
+twice under `pinned`. Otherwise the order of `buildInputs` would decide which version
+wins on `PATH`, and your pin could be silently ignored.
+
+```text
+Package 'go' is declared more than once (stable, pinned@1.21.13); keep exactly one declaration so the intended version is the one on PATH
 ```
 
 ## Note: Resolution Caching

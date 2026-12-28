@@ -1,5 +1,7 @@
 # direnv Example
 
+[日本語](./README.jp.md)
+
 Load the development environment automatically when you `cd` into the project.
 Because direnv loads it into your current shell, you can keep using `zsh` or `fish`
 instead of the `bash` that `lnix develop` starts.
@@ -51,6 +53,18 @@ After editing `lazynix.yaml`, regenerate `flake.nix` so that direnv picks up the
 ```bash
 lnix generate
 ```
+
+## Using zsh or fish Without direnv
+
+`lnix develop` always starts `bash`, because `nix develop` does. To work in another
+shell, start it through `lnix run`. The same variables and `shellHook` apply:
+
+```bash
+lnix run -- zsh
+lnix run -- fish
+```
+
+Add `--no-regen` before `--` to skip regenerating `flake.nix` when it is already up to date.
 
 ## Notes
 

@@ -102,9 +102,12 @@ lnix run -- hello
 
 ## Explore More Features
 
+The [examples README](examples/README.md) lists every example and the command reference.
+
 To get the most out of LazyNix, see these examples too:
 
 - [Run tasks and tests](examples/task-and-test/lazynix.yaml): LazyNix has a built-in task runner and test runner.
+- [Set environment variables](examples/env/README.md): load dotenv files or define variables in YAML.
 - [Change shell aliases](examples/change_alias/lazynix.yaml): useful when you want to customize how you work inside the shell.
 - [Combine with direnv](examples/direnv/README.md): use LazyNix together with direnv.
 - [Verify the build in CI](examples/ci/README.md): catch a stale `flake.nix` or a broken development shell in CI.

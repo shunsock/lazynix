@@ -1,5 +1,7 @@
 # Channel Override Example
 
+[日本語](./README.jp.md)
+
 Replace the nixpkgs channels that LazyNix takes packages from. This is useful when
 you need an older release, your own fork, or a specific nixpkgs commit.
 
