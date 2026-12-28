@@ -1,0 +1,14 @@
+devShell:
+  allowUnfree: true
+  package:
+    stable:
+      - name: git
+      - name: eza
+    unstable: []
+    pinned: []
+  shellAlias:
+    - ./aliases.sh  # Relative path (resolved to $PWD/aliases.sh)
+    # - ~/.bash_aliases  # Tilde expansion (resolved to $HOME/.bash_aliases)
+    # - /etc/aliases.sh  # Absolute path (used as-is)
+  shellHook:
+    - "echo 'Try: ll / gs'"

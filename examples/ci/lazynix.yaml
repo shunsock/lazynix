@@ -1,0 +1,11 @@
+devShell:
+  allowUnfree: true
+  package:
+    stable:
+      - name: shellcheck
+      - name: shfmt
+    unstable: []
+    pinned: []
+  test:
+    - "shellcheck hello.sh"
+    - "shfmt -d hello.sh"

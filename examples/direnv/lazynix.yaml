@@ -1,0 +1,12 @@
+devShell:
+  allowUnfree: true
+  package:
+    stable:
+      - name: python312
+      - name: uv
+    unstable: []
+    pinned: []
+  env:
+    envvar:
+      - name: PYTHONPATH
+        value: ./src

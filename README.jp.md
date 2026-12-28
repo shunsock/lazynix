@@ -1,0 +1,126 @@
+<p align="center">
+  <img width="512" height="256" alt="LazyNix Logo" src="./logo.png" />
+</p>
+<p align="center">
+  <em>Providing reproducible environments for all developers</em>
+</p>
+
+LazyNix は 「再現可能な開発シェル」とその補助ツールです。
+
+- ❄️ **再現可能**: LazyNixのバックエンドは[Nix](https://nixos.org)です。そのお陰で多くのシステムと異なり、新しい依存ライブラリを追加してもエラーを吐くことはありません。
+- 🚀 **始めやすい**: Nixは素晴らしいツールですが、関数型言語は多くの人にとって慣れないものです。LazyNixはYAMLで設定するだけで使えます。
+- 🗑 **捨てやすい**: LazyNixの全ての成果物は `flake.nix` に残ります。自分流にカスタマイズしやすくなったらこのツールを捨てて、Nixに乗り替えましょう!!
+
+## インストール方法
+
+[Nix](https://nixos.org/) を利用したインストールを**強く推奨**します。
+### ❄️ Nix
+
+Nixが手元に無い場合は、[公式ページ (nixos.org)](https://nixos.org/download/) からインストールをしてください。
+
+```bash
+# Install from GitHub
+nix profile install github:shunsock/lazynix
+```
+
+### 📦 マニュアルインストール
+
+[GitHub Releases](https://github.com/shunsock/lazynix/releases) から直接インストールする方法です。
+対応OS/アーキテクチャは、x86_64-linux, aarch64-linux, aarch64-darwin (macOS) です。
+
+```shell
+# lnix-${ARCHITECTURE_NAME}-${OS_NAME} のようにOS/アーキテクチャを指定します。
+curl -L -o lnix https://github.com/shunsock/lazynix/releases/latest/download/lnix-x86_64-linux
+chmod +x lnix
+sudo mv lnix /usr/local/bin/
+```
+
+ソースコードからビルドしたい場合は以下を実行します。
+
+```shell
+git clone https://github.com/shunsock/lazynix.git && cd lazynix
+nix build # result/bin/lnix が成果物です
+```
+
+## 使い方
+
+### プロジェクトを初期化する
+
+はじめに、LazyNixのプロジェクトを作成します:
+
+```shell
+lnix init
+```
+
+このコマンドは２つのファイルを生成します:
+
+- 📝 `lazynix.yaml` - 開発シェルの設定
+- ⚙️ `flake.nix` - 開発シェルの設定をコンパイルした成果物 (LazyNixを使う場合は編集してはいけません)
+
+Gitリポジトリ内で使う場合は、 `git add` をしておきましょう。
+
+```shell
+git add lazynix.yaml flake.nix
+```
+
+### lazynix.yaml を編集する
+
+はじめて使う人はこちらをご覧ください。
+
+- [始めの一歩](examples/python/lazynix.yaml): 一番スタンダードな設定でPythonの開発環境を作る例です。
+
+実務で使う場合は、次の２つも確認すると良いでしょう。
+
+- [パッケージのバージョンを完全に固定する](examples/pinned/lazynix.yaml): 開発シェルのバージョンを固定できます。
+- [ランタイムをDockerに変更する](examples/docker/lazynix.yaml): DevShellのランタイムとしてDockerを選択できます。
+
+
+### 開発シェルを起動する
+
+いよいよ開発シェルの起動です。次のコマンドを実行してください。
+
+```bash
+lnix develop
+```
+
+このとき、LazyNixは次の一連の作業をします:
+
+1. `lazynix.yaml` を読む
+2. `lazynix.yaml` に対応する `flake.nix` を生成
+3. `--update` フラグが入力されているなら `flake.lock` を更新
+4. 開発シェルを起動
+
+3は地味に重要な部分です。`--update` フラグは依存関係のロックファイルを更新します。これはデフォルトではオフなので、更新するときは明示的に指定してください。(あるいは `lnix update` で開発シェルに入らずに実行可能です)
+
+開発シェルに入らずにhelloを起動してみましょう。
+
+```bash
+lnix run -- hello
+```
+
+## LazyNixの他の機能を確認する
+
+LazyNixの機能をフルに使いたい方はこちらもご覧ください。
+
+- [タスクランナーやテストの実行](examples/task-and-test/lazynix.yaml): タスクランナーやテストの機能があります。
+- [シェルのエイリアスを変更する](examples/change_alias/lazynix.yaml): Shell内での開発をカスタマイズしたい場合に有効です。
+- [direnvを組み合わせる](examples/direnv/README.md): direnvと組み合わせる例です。
+- [CIでビルド可能であることを確認する](examples/ci/README.md): `flake.nix` の再生成忘れや壊れた開発シェルをCIで検知する例です。
+- [Nixのchannelをオーバーライドする](examples/override/README.md): パッケージの取得元となるnixpkgsのchannelを差し替える例です。
+
+## LazyNixで物足りなくなったら?
+
+LazyNixを使っている場合、手元に `flake.nix`, `flake.lock` が生成されているはずです。これらのファイルはそのままNixの設定として利用できます。
+
+1. ⚙️ 心配なら `lnix generate` を実行して `flake.nix` を再生成しておきましょう。
+2. 🗑️ `lazynix.yaml` を削除します。
+
+ここまで来れば貴方は立派なNixユーザーです!!
+
+## 貢献
+
+貢献を歓迎します!! (言語不問)
+
+## ライセンス
+
+[MIT License](./LICENSE)
