@@ -22,7 +22,7 @@ jobs:
       contents: read
     defaults:
       run:
-        working-directory: examples/ci
+        working-directory: example/ci
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -58,9 +58,9 @@ jobs:
         # REASON: direnv の zsh hook は非対話シェルでは何も読み込まないため。
         shell: nix shell nixpkgs#direnv nixpkgs#zsh --command zsh -f -i -e {0}
         run: |
-          direnv allow examples/direnv
+          direnv allow example/direnv
           eval "$(direnv hook zsh)"
-          cd examples/direnv
+          cd example/direnv
           python --version | grep -F "Python 3.12"
           test "$PYTHONPATH" = ./src
 
@@ -83,4 +83,4 @@ jobs:
         run: >-
           nix run nixpkgs#lychee --
           --no-progress --verbose --max-retries 3
-          README.md README.jp.md 'examples/**/*.md'
+          README.md README.jp.md 'example/**/*.md'

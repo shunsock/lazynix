@@ -9,7 +9,7 @@
 
   outputs = { self, nixpkgs, crane, flake-utils }:
     let
-      # CONSTRAINT: Cargo.toml の workspace version と一致させなくてはならない。
+      # CONSTRAINT: application/Cargo.toml の version と一致させなくてはならない。
       # REASON: 乖離すると Nix メタデータと lnix --version の出力が食い違うため。
       pname = "lnix";
       version = "0.8.0";
@@ -46,7 +46,7 @@
 
         # NOTE: templates and README are embedded, so keep them in src.
         src = pkgs.lib.cleanSourceWith {
-          src = ./.;
+          src = ./application;
           filter = path: type:
             (craneLib.filterCargoSources path type)
             || (builtins.match ".*crates/lnix-infra/templates/.*" path != null)
@@ -97,7 +97,7 @@
 
         # NOTE: templates and README are embedded, so keep them in src.
         src = pkgs.lib.cleanSourceWith {
-          src = ./.;
+          src = ./application;
           filter = path: type:
             (craneLib.filterCargoSources path type)
             || (builtins.match ".*crates/lnix-infra/templates/.*" path != null)

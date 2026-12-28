@@ -6,26 +6,24 @@ on:
       - main
     paths:
       - README.md
-      - document/**
-      - examples/**/*.md
-      - scripts/verify_doc_yaml.sh
-      - Cargo.toml
-      - Cargo.lock
-      - crates/lnix-domain/**
-      - crates/lnix-infra/**
+      - example/**/*.md
+      - tool/verify_doc_yaml.sh
+      - application/Cargo.toml
+      - application/Cargo.lock
+      - application/crates/lnix-domain/**
+      - application/crates/lnix-infra/**
       - .github/workflows/verify_doc_yaml.yml
   push:
     branches:
       - main
     paths:
       - README.md
-      - document/**
-      - examples/**/*.md
-      - scripts/verify_doc_yaml.sh
-      - Cargo.toml
-      - Cargo.lock
-      - crates/lnix-domain/**
-      - crates/lnix-infra/**
+      - example/**/*.md
+      - tool/verify_doc_yaml.sh
+      - application/Cargo.toml
+      - application/Cargo.lock
+      - application/crates/lnix-domain/**
+      - application/crates/lnix-infra/**
       - .github/workflows/verify_doc_yaml.yml
 
 permissions:
@@ -51,6 +49,8 @@ jobs:
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266  # v2
+        with:
+          workspaces: application
 
       - name: Verify documentation YAML blocks
-        run: bash scripts/verify_doc_yaml.sh
+        run: bash tool/verify_doc_yaml.sh

@@ -98,12 +98,12 @@ git add lazynix.yaml flake.nix
 
 If you are new to LazyNix, start here:
 
-- [First steps](examples/getting-started/lazynix.yaml): a Python development environment with the most standard configuration.
+- [First steps](example/getting-started/lazynix.yaml): a Python development environment with the most standard configuration.
 
 For real-world projects, these two are also worth a look:
 
-- [Pin exact package versions](examples/pinned/lazynix.yaml): fix the versions of the packages in your development shell.
-- [Use Docker as the runtime](examples/docker/lazynix.yaml): run your DevShell on Docker.
+- [Pin exact package versions](example/pinned/lazynix.yaml): fix the versions of the packages in your development shell.
+- [Use Docker as the runtime](example/docker/lazynix.yaml): run your DevShell on Docker.
 
 ### Enter the Development Shell
 
@@ -130,16 +130,16 @@ lnix run -- hello
 
 ## Explore More Features
 
-The [examples README](examples/README.md) lists every example and the command reference.
+The [examples README](example/README.md) lists every example and the command reference.
 
 To get the most out of LazyNix, see these examples too:
 
-- [Run tasks and tests](examples/task-and-test/lazynix.yaml): LazyNix has a built-in task runner and test runner.
-- [Set environment variables](examples/env/README.md): load dotenv files or define variables in YAML.
-- [Change shell aliases](examples/change_alias/lazynix.yaml): useful when you want to customize how you work inside the shell.
-- [Combine with direnv](examples/direnv/README.md): use LazyNix together with direnv.
-- [Verify the build in CI](examples/ci/README.md): catch a stale `flake.nix` or a broken development shell in CI.
-- [Override Nix channels](examples/override/README.md): replace the nixpkgs channel that packages come from.
+- [Run tasks and tests](example/task-and-test/lazynix.yaml): LazyNix has a built-in task runner and test runner.
+- [Set environment variables](example/env/README.md): load dotenv files or define variables in YAML.
+- [Change shell aliases](example/change_alias/lazynix.yaml): useful when you want to customize how you work inside the shell.
+- [Combine with direnv](example/direnv/README.md): use LazyNix together with direnv.
+- [Verify the build in CI](example/ci/README.md): catch a stale `flake.nix` or a broken development shell in CI.
+- [Override Nix channels](example/override/README.md): replace the nixpkgs channel that packages come from.
 
 ## Outgrown LazyNix?
 

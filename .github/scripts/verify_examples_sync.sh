@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly EXAMPLES_DIR="examples"
-readonly LNIX_BIN="./target/release/lnix"
+readonly EXAMPLES_DIR="example"
+readonly LNIX_BIN="./application/target/release/lnix"
 
 if [ ! -x "${LNIX_BIN}" ]; then
-	echo "lnix binary not found at ${LNIX_BIN}; build with 'cargo build --release -p lnix' first" >&2
+	echo "lnix binary not found at ${LNIX_BIN}; build with 'cargo build --release --manifest-path application/Cargo.toml -p lnix' first" >&2
 	exit 1
 fi
 

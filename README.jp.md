@@ -96,12 +96,12 @@ git add lazynix.yaml flake.nix
 
 はじめて使う人はこちらをご覧ください。
 
-- [始めの一歩](examples/getting-started/lazynix.yaml): 一番スタンダードな設定でPythonの開発環境を作る例です。
+- [始めの一歩](example/getting-started/lazynix.yaml): 一番スタンダードな設定でPythonの開発環境を作る例です。
 
 実務で使う場合は、次の2つも確認すると良いでしょう。
 
-- [パッケージのバージョンを完全に固定する](examples/pinned/lazynix.yaml): 開発シェルに入れるパッケージのバージョンを固定できます。
-- [ランタイムをDockerに変更する](examples/docker/lazynix.yaml): DevShellのランタイムとしてDockerを選択できます。
+- [パッケージのバージョンを完全に固定する](example/pinned/lazynix.yaml): 開発シェルに入れるパッケージのバージョンを固定できます。
+- [ランタイムをDockerに変更する](example/docker/lazynix.yaml): DevShellのランタイムとしてDockerを選択できます。
 
 
 ### 開発シェルを起動する
@@ -129,16 +129,16 @@ lnix run -- hello
 
 ## LazyNixの他の機能を確認する
 
-すべてのexampleとコマンドの一覧は、[exampleのREADME](examples/README.jp.md)にあります。
+すべてのexampleとコマンドの一覧は、[exampleのREADME](example/README.jp.md)にあります。
 
 LazyNixの機能をフルに使いたい方はこちらもご覧ください。
 
-- [タスクランナーやテストの実行](examples/task-and-test/lazynix.yaml): タスクランナーやテストの機能があります。
-- [環境変数を設定する](examples/env/README.jp.md): dotenvファイルを読み込んだり、YAMLに変数を書いたりする例です。
-- [シェルのエイリアスを変更する](examples/change_alias/lazynix.yaml): Shell内での開発をカスタマイズしたい場合に有効です。
-- [direnvを組み合わせる](examples/direnv/README.jp.md): direnvと組み合わせる例です。
-- [CIでビルド可能であることを確認する](examples/ci/README.jp.md): `flake.nix` の再生成忘れや壊れた開発シェルをCIで検知する例です。
-- [Nixのchannelをオーバーライドする](examples/override/README.jp.md): パッケージの取得元となるnixpkgsのchannelを差し替える例です。
+- [タスクランナーやテストの実行](example/task-and-test/lazynix.yaml): タスクランナーやテストの機能があります。
+- [環境変数を設定する](example/env/README.jp.md): dotenvファイルを読み込んだり、YAMLに変数を書いたりする例です。
+- [シェルのエイリアスを変更する](example/change_alias/lazynix.yaml): Shell内での開発をカスタマイズしたい場合に有効です。
+- [direnvを組み合わせる](example/direnv/README.jp.md): direnvと組み合わせる例です。
+- [CIでビルド可能であることを確認する](example/ci/README.jp.md): `flake.nix` の再生成忘れや壊れた開発シェルをCIで検知する例です。
+- [Nixのchannelをオーバーライドする](example/override/README.jp.md): パッケージの取得元となるnixpkgsのchannelを差し替える例です。
 
 ## LazyNixで物足りなくなったら?
 

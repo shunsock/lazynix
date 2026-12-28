@@ -12,6 +12,6 @@ ignore:
   - .direnv
   - .ls-lint.yml
   - result
-  - target
-  - crates/lnix-infra/templates/lazynix-settings.yaml.template
-  - examples/override/lazynix-settings.yaml
+  - application/target
+  - application/crates/lnix-infra/templates/lazynix-settings.yaml.template
+  - example/override/lazynix-settings.yaml

@@ -1,7 +1,7 @@
 name: Verify Examples Sync
 
-# examples/*/flake.nix は lazynix.yaml から lnix が生成する成果物で、両方コミットしている。
-# ジェネレータ (crates/lnix-domain/src/service/flake/) を変更した際に examples 側の
+# example/*/flake.nix は lazynix.yaml から lnix が生成する成果物で、両方コミットしている。
+# ジェネレータ (application/crates/lnix-domain/src/service/flake/) を変更した際に example 側の
 # flake.nix を再生成し忘れると、実際のユーザ体験と乖離する。この workflow は PR で
 # 再生成を実行し、コミット済みの成果物との差分がないことを検証する。
 #
@@ -38,15 +38,15 @@ jobs:
         with:
           filters: |
             should_run:
-              - crates/lnix-domain/src/service/flake/**
-              - crates/lnix-domain/src/**
-              - crates/lnix-app/src/**
-              - crates/lnix-infra/src/**
-              - crates/lnix/src/**
-              - crates/*/Cargo.toml
-              - Cargo.toml
-              - Cargo.lock
-              - examples/**
+              - application/crates/lnix-domain/src/service/flake/**
+              - application/crates/lnix-domain/src/**
+              - application/crates/lnix-app/src/**
+              - application/crates/lnix-infra/src/**
+              - application/crates/lnix/src/**
+              - application/crates/*/Cargo.toml
+              - application/Cargo.toml
+              - application/Cargo.lock
+              - example/**
               - .github/scripts/verify_examples_sync.sh
               - .github/workflows/verify_examples_sync.yml
 
@@ -74,6 +74,8 @@ jobs:
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266  # v2
+        with:
+          workspaces: application
 
       # lnix run 経由の nix develop が並行 nix eval を起こす前に tarball cache の
       # ロック競合を回避するため、事前に serial で nix eval を叩いておく。
@@ -81,7 +83,7 @@ jobs:
         run: nix eval nixpkgs#hello
 
       - name: Build lnix
-        run: cargo build --release -p lnix
+        run: cargo build --release --manifest-path application/Cargo.toml -p lnix
 
       # 再生成と差分検証の本体は .github/scripts/verify_examples_sync.sh に切り出している。
       # ローカルで shellcheck や実行検証を回せるよう、ワークフロー内 shell では持たない。
