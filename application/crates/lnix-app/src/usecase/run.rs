@@ -1,7 +1,8 @@
 //! `lnix run` — run a command inside the dev environment.
 
 use lnix_domain::{
-    ConfigError, DevShellDefinition, DevShellRuntimeOverride, SelectedRuntime, validate_config,
+    ConfigError, DevShellDefinition, DevShellRuntimeOverride, DockerContainerConfig,
+    SelectedRuntime, validate_config,
 };
 
 use crate::deps::Deps;
@@ -56,22 +57,36 @@ pub fn run(
             Ok(d.nix.develop_command(&cmd_args)?)
         }
         SelectedRuntime::Docker(docker_config) => {
-            if let Some(config) = &definition {
-                emit_docker_runtime_diagnostics(d, config);
-            }
-            let resolved_options = resolve_docker_runtime_options_with_events(d, &docker_config)?;
-            let image = prepare_docker_image_with_events(d)?;
-            d.reporter.report(&UseCaseEvent::RunningCommand {
-                argv: cmd_args.clone(),
-            });
-            Ok(d.docker_container_runner.execute_command(
-                &image,
-                &docker_config,
-                &resolved_options,
-                &cmd_args,
-            )?)
+            run_in_docker(d, definition.as_ref(), &docker_config, &cmd_args)
         }
     }
+}
+
+/// Runs `cmd_args` in an isolated Docker container and returns its exit code.
+///
+/// Docker runtime diagnostics are emitted only when a definition exists.
+/// With `--no-regen` and no `lazynix.yaml` there is no definition, so
+/// there is nothing to diagnose.
+fn run_in_docker(
+    d: &Deps,
+    definition: Option<&DevShellDefinition>,
+    docker_config: &DockerContainerConfig,
+    cmd_args: &[String],
+) -> Result<i32, ApplicationError> {
+    if let Some(config) = definition {
+        emit_docker_runtime_diagnostics(d, config);
+    }
+    let resolved_options = resolve_docker_runtime_options_with_events(d, docker_config)?;
+    let image = prepare_docker_image_with_events(d)?;
+    d.reporter.report(&UseCaseEvent::RunningCommand {
+        argv: cmd_args.to_vec(),
+    });
+    Ok(d.docker_container_runner.execute_command(
+        &image,
+        docker_config,
+        &resolved_options,
+        cmd_args,
+    )?)
 }
 
 /// Reads `lazynix.yaml` for `--no-regen` and selects the runtime.
