@@ -38,12 +38,7 @@ pub fn run(
     }
 
     let (definition, selected_runtime) = if regenerate {
-        let validated = pipeline::read_validated_config(d)?;
-        let selected_runtime = validated
-            .config()
-            .dev_shell
-            .select_runtime(runtime_override);
-        let loaded = pipeline::resolve_pinned(d, validated)?;
+        let (loaded, selected_runtime) = pipeline::load_config_with_runtime(d, runtime_override)?;
         pipeline::write_flake(d, &loaded)?;
         (Some(loaded.config), selected_runtime)
     } else {

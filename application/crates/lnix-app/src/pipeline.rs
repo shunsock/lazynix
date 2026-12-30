@@ -5,7 +5,9 @@
 //! each use-case only adds its own tail (entering the shell, running
 //! tests, executing a command).
 
-use lnix_domain::{DevShellDefinition, GitTrackOutcome, render_flake};
+use lnix_domain::{
+    DevShellDefinition, DevShellRuntimeOverride, GitTrackOutcome, SelectedRuntime, render_flake,
+};
 
 use crate::deps::Deps;
 use crate::error::ApplicationError;
@@ -22,16 +24,10 @@ pub(crate) struct LoadedConfig {
 /// A config that was read and validated but whose pinned entries are not
 /// resolved yet. Callers can act on it (e.g. select the runtime) before
 /// any resolver call is made.
-pub(crate) struct ValidatedConfig {
+struct ValidatedConfig {
     config: DevShellDefinition,
     override_stable_url: Option<String>,
     override_unstable_url: Option<String>,
-}
-
-impl ValidatedConfig {
-    pub(crate) fn config(&self) -> &DevShellDefinition {
-        &self.config
-    }
 }
 
 /// Reads, validates, and resolves the config — everything needed before
@@ -40,9 +36,23 @@ pub(crate) fn load_config(deps: &Deps) -> Result<LoadedConfig, ApplicationError>
     resolve_pinned(deps, read_validated_config(deps)?)
 }
 
+/// Reads and validates the config, selects the runtime, and only then
+/// resolves pinned packages.
+///
+/// Selection happens before pinned resolution so that the execution
+/// target is decided before any external lookup or file write.
+pub(crate) fn load_config_with_runtime(
+    deps: &Deps,
+    runtime_override: Option<DevShellRuntimeOverride>,
+) -> Result<(LoadedConfig, SelectedRuntime), ApplicationError> {
+    let validated = read_validated_config(deps)?;
+    let selected_runtime = validated.config.dev_shell.select_runtime(runtime_override);
+    Ok((resolve_pinned(deps, validated)?, selected_runtime))
+}
+
 /// First stage of [`load_config`]: reads settings and config, reports
 /// diagnostics, and checks dotenv files. Never contacts the resolver.
-pub(crate) fn read_validated_config(deps: &Deps) -> Result<ValidatedConfig, ApplicationError> {
+fn read_validated_config(deps: &Deps) -> Result<ValidatedConfig, ApplicationError> {
     let settings = deps.repo.read_settings()?;
     let (override_stable_url, override_unstable_url) = match settings {
         Some(s) => (
@@ -74,7 +84,7 @@ pub(crate) fn read_validated_config(deps: &Deps) -> Result<ValidatedConfig, Appl
 }
 
 /// Second stage of [`load_config`]: resolves pinned packages.
-pub(crate) fn resolve_pinned(
+fn resolve_pinned(
     deps: &Deps,
     validated: ValidatedConfig,
 ) -> Result<LoadedConfig, ApplicationError> {
@@ -250,7 +260,7 @@ mod tests {
 
         assert!(m.resolver.resolve_calls().is_empty());
         assert!(
-            validated.config().dev_shell.package.pinned[0]
+            validated.config.dev_shell.package.pinned[0]
                 .resolved_commit
                 .is_none()
         );
