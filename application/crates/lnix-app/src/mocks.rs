@@ -623,6 +623,31 @@ impl Mocks {
         }
     }
 
+    /// Asserts that nothing observable happened: no flake write, no lock
+    /// update, no pinned resolution, and no nix or docker execution.
+    pub(crate) fn assert_nothing_happened(&self) {
+        assert!(self.flake_writer.written().is_none(), "flake.nix written");
+        assert_eq!(self.nix.flake_update_calls(), 0, "flake.lock updated");
+        assert!(self.resolver.resolve_calls().is_empty(), "pinned resolved");
+        assert_eq!(self.nix.develop_calls(), 0);
+        assert_eq!(self.nix.test_calls(), 0);
+        assert!(self.nix.run_task_commands().is_none());
+        assert!(self.nix.develop_command_args().is_none());
+        assert_eq!(self.docker_container_runner.prepare_calls(), 0);
+        assert_eq!(self.docker_container_runner.enter_shell_calls(), 0);
+        assert_eq!(self.docker_container_runner.test_suite_calls(), 0);
+        assert!(
+            self.docker_container_runner
+                .executed_command_args()
+                .is_none()
+        );
+        assert!(
+            self.docker_container_runner
+                .executed_task_commands()
+                .is_none()
+        );
+    }
+
     pub(crate) fn deps(&self) -> Deps<'_> {
         Deps {
             repo: &self.repo,
@@ -672,7 +697,7 @@ mod tests {
     #[test]
     fn mocks_with_config_defaults_flake_reader_to_empty() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
         ));
 
         assert!(m.flake_reader.read_pinned_inputs(&[]).unwrap().is_empty());

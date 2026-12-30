@@ -7,7 +7,7 @@
 //! category stays visible in the type.
 
 use lnix_domain::ParseError;
-use lnix_domain::{ConfigError, DockerExecutionError, FlakeError, NixError};
+use lnix_domain::{ConfigError, DockerExecutionError, FlakeError, NixError, RuntimeSelectionError};
 use thiserror::Error;
 
 /// Union of every failure a use-case can surface.
@@ -29,6 +29,9 @@ pub enum ApplicationError {
 
     #[error(transparent)]
     Docker(#[from] DockerExecutionError),
+
+    #[error(transparent)]
+    RuntimeSelection(#[from] RuntimeSelectionError),
 
     #[error(transparent)]
     InvalidInput(#[from] ParseError),

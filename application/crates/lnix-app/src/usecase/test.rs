@@ -52,11 +52,12 @@ pub fn test(
 mod tests {
     use super::*;
     use crate::mocks::*;
+    use lnix_domain::RuntimeSelectionError;
 
     #[test]
     fn runs_declared_tests_after_writing_flake() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n  test:\n    - cargo test\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n  test:\n    - cargo test\n",
         ));
 
         let code = test(&m.deps(), false, None).unwrap();
@@ -76,7 +77,7 @@ mod tests {
     #[test]
     fn runs_tests_in_docker_and_propagates_non_zero_exit_code() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n  test:\n    - cargo test\n",
+            "devShell:\n  runtime:\n    default: nix\n    nix: {}\n    docker: {}\n  package:\n    stable:\n      - name: bash\n  test:\n    - cargo test\n",
         ))
         .with_docker_exit_code(5);
 
@@ -89,9 +90,42 @@ mod tests {
     }
 
     #[test]
+    fn nix_override_on_docker_only_config_fails_before_any_side_effect() {
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  runtime:\n    docker: {}\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n  test:\n    - cargo test\n  task:\n    greet:\n      commands:\n        - echo hi\n",
+        ));
+
+        let result = test(&m.deps(), true, Some(DevShellRuntimeOverride::Nix));
+
+        assert!(matches!(
+            result,
+            Err(ApplicationError::RuntimeSelection(
+                RuntimeSelectionError::NixNotDeclared
+            ))
+        ));
+        m.assert_nothing_happened();
+    }
+
+    #[test]
+    fn runtime_selection_error_precedes_missing_tests_error() {
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  runtime:\n    docker: {}\n  package:\n    stable: []\n",
+        ));
+
+        let result = test(&m.deps(), false, Some(DevShellRuntimeOverride::Nix));
+
+        assert!(matches!(
+            result,
+            Err(ApplicationError::RuntimeSelection(
+                RuntimeSelectionError::NixNotDeclared
+            ))
+        ));
+    }
+
+    #[test]
     fn fails_fast_when_no_tests_declared() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
         ));
 
         let result = test(&m.deps(), false, None);

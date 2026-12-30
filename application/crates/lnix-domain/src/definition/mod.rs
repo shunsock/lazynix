@@ -8,6 +8,7 @@ mod dev_shell;
 mod docker;
 mod env;
 mod package;
+mod raw_runtime;
 mod runtime;
 mod settings;
 mod task;
@@ -19,7 +20,7 @@ pub use docker::{
 };
 pub use env::{DotenvEntry, Env, EnvVar};
 pub use package::{Package, PackageEntry, PinnedPackageEntry};
-pub use runtime::SelectedRuntime;
+pub use runtime::{DeclaredRuntimes, SelectedRuntime};
 pub use settings::Settings;
 pub use task::TaskDef;
 pub use validate::{
