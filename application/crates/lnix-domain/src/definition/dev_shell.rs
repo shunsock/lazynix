@@ -24,6 +24,12 @@ pub struct DevShellDefinition {
 ///
 /// `deny_unknown_fields` prevents a misspelled key (e.g. `shellhook:`
 /// instead of `shellHook:`) from silently being ignored.
+///
+/// `runtime` and `docker` are private on purpose. Reading `runtime`
+/// directly misses the CLI flag override, so decide the target with
+/// [`DevShell::select_runtime`]. For `docker`, callers must say whether
+/// an undeclared section matters: [`DevShell::docker_config`] returns
+/// `None`, [`DevShell::effective_docker_config`] fills in the defaults.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DevShell {
