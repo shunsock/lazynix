@@ -23,15 +23,15 @@ pub mod interface;
 pub mod service;
 
 pub use definition::{
-    DevShell, DevShellDefinition, DevShellRuntime, DevShellRuntimeOverride, DockerContainerConfig,
-    DockerVolumeMount, DotenvEntry, Env, EnvVar, Package, PackageEntry, PinnedPackageEntry,
-    SelectedRuntime, Settings, TaskDef, diagnose_docker_discarded_port_mappings,
-    diagnose_docker_hidden_paths, diagnose_docker_host_bind_mounts,
-    diagnose_docker_unmounted_host_paths, validate_config,
+    DeclaredRuntimes, DevShell, DevShellDefinition, DevShellRuntime, DevShellRuntimeOverride,
+    DockerContainerConfig, DockerVolumeMount, DotenvEntry, Env, EnvVar, Package, PackageEntry,
+    PinnedPackageEntry, SelectedRuntime, Settings, TaskDef,
+    diagnose_docker_discarded_port_mappings, diagnose_docker_hidden_paths,
+    diagnose_docker_host_bind_mounts, diagnose_docker_unmounted_host_paths, validate_config,
 };
 pub use error::{
     ConfigError, Diagnostic, DockerExecutionError, DockerImageBuildFailureDetail, FlakeError,
-    NixError, ParseError, ValidationError,
+    NixError, ParseError, RuntimeSelectionError, ValidationError,
 };
 pub use interface::gateway::{DockerContainerRunner, GitTrackOutcome, GitWorkingTree};
 pub use interface::persistence::{FlakeReader, FlakeWriter};

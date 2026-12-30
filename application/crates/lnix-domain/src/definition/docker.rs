@@ -6,7 +6,8 @@ use crate::values::{
     DockerWorkdirPath, EnvVarName,
 };
 
-/// Execution backend selected for the dev shell (`devShell.runtime`).
+/// Execution backend named by `devShell.runtime.default`, which is only
+/// meaningful when both `nix` and `docker` are declared under `runtime`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DevShellRuntime {
@@ -16,7 +17,7 @@ pub enum DevShellRuntime {
 }
 
 /// Explicit CLI override (`--docker` or `--nix`) taking precedence over
-/// `devShell.runtime` in `lazynix.yaml`.
+/// `devShell.runtime.default` in `lazynix.yaml`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DevShellRuntimeOverride {
     Nix,
@@ -24,7 +25,7 @@ pub enum DevShellRuntimeOverride {
 }
 
 /// A structured volume or bind mount entry declared under
-/// `devShell.docker.volumes`.
+/// `devShell.runtime.docker.volumes`.
 ///
 /// Only structured mappings tagged by `type: volume` or `type: bind`
 /// are accepted; shorthand `"src:dst"` strings are intentionally
@@ -68,8 +69,9 @@ impl DockerVolumeMount {
     }
 }
 
-/// Optional `devShell.docker` section configuring OCI image generation
-/// and container isolation parameters.
+/// The `devShell.runtime.docker` section configuring OCI image generation
+/// and container isolation parameters. It exists only when `docker` is
+/// declared under `runtime`.
 ///
 /// `deny_unknown_fields` prevents typos (e.g. `net: none` or
 /// `workingDir: /app`) from silently falling back to permissive defaults

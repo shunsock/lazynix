@@ -24,14 +24,15 @@ pub struct Cli {
     pub command: Commands,
 }
 
-/// Mutually-exclusive CLI flags overriding `devShell.runtime` in `lazynix.yaml`.
+/// Mutually-exclusive CLI flags choosing among the runtimes declared under
+/// `devShell.runtime` in `lazynix.yaml`.
 #[derive(Args, Debug, Clone, Copy, Default)]
 pub struct RuntimeSelectionArgs {
-    /// Run inside an isolated Docker container built from flake.nix
+    /// Run in a Docker container; `docker` must be declared under `runtime` in lazynix.yaml
     #[arg(long, conflicts_with = "nix")]
     pub docker: bool,
 
-    /// Run natively via `nix develop` (overrides `runtime: docker` in lazynix.yaml)
+    /// Run on the host via `nix develop`; `nix` must be declared under `runtime` in lazynix.yaml
     #[arg(long, conflicts_with = "docker")]
     pub nix: bool,
 }

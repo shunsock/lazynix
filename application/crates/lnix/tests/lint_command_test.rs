@@ -37,7 +37,7 @@ fn test_lint_command_invalid_packages() {
 #[test]
 fn test_lint_command_unfree_package_denied_by_default_allow_unfree_false() {
     let temp_dir = setup_test_dir_with_config(
-        "devShell:\n  allowUnfree: false\n  package:\n    stable:\n      - name: terraform\n",
+        "devShell:\n  runtime:\n    nix: {}\n  allowUnfree: false\n  package:\n    stable:\n      - name: terraform\n",
     );
 
     lnix_cmd()
@@ -55,7 +55,7 @@ fn test_lint_command_unfree_package_denied_by_default_allow_unfree_false() {
 #[test]
 fn test_lint_command_unfree_package_allowed_when_allow_unfree_true() {
     let temp_dir = setup_test_dir_with_config(
-        "devShell:\n  allowUnfree: true\n  package:\n    stable:\n      - name: terraform\n",
+        "devShell:\n  runtime:\n    nix: {}\n  allowUnfree: true\n  package:\n    stable:\n      - name: terraform\n",
     );
 
     lnix_cmd()
@@ -69,8 +69,9 @@ fn test_lint_command_unfree_package_allowed_when_allow_unfree_true() {
 
 #[test]
 fn test_lint_command_unsupported_architecture_is_not_misclassified_as_unfree() {
-    let temp_dir =
-        setup_test_dir_with_config("devShell:\n  package:\n    stable:\n      - name: systemd\n");
+    let temp_dir = setup_test_dir_with_config(
+        "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: systemd\n",
+    );
 
     lnix_cmd()
         .arg("-C")
@@ -201,7 +202,7 @@ fn test_lint_command_invalid_yaml_syntax() {
 #[test]
 fn test_lint_command_rejects_duplicate_package_declaration() {
     let temp_dir = setup_test_dir_with_config(
-        "devShell:\n  package:\n    stable:\n      - name: go\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
+        "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: go\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
     );
 
     lnix_cmd()

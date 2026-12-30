@@ -124,7 +124,9 @@ mod tests {
 
     #[test]
     fn empty_package_list_succeeds_without_evaluating() {
-        let m = Mocks::with_config(config_from_yaml("devShell:\n  package:\n    stable: []\n"));
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable: []\n",
+        ));
 
         let code = lint(&m.deps(), false, None).unwrap();
 
@@ -139,7 +141,9 @@ mod tests {
 
     #[test]
     fn omitted_package_section_succeeds_without_evaluating() {
-        let m = Mocks::with_config(config_from_yaml("devShell:\n  shellHook:\n    - echo hi\n"));
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  runtime:\n    nix: {}\n  shellHook:\n    - echo hi\n",
+        ));
 
         let code = lint(&m.deps(), false, None).unwrap();
 
@@ -155,7 +159,7 @@ mod tests {
     #[test]
     fn duplicate_package_declaration_is_rejected_before_nix_eval() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: go\n    unstable:\n      - name: go\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: go\n    unstable:\n      - name: go\n",
         ));
 
         let err = lint(&m.deps(), false, None).unwrap_err();
@@ -172,7 +176,7 @@ mod tests {
     #[test]
     fn all_valid_packages_report_success_with_count() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: hello\n    unstable:\n      - name: vim\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: hello\n    unstable:\n      - name: vim\n",
         ));
 
         let code = lint(&m.deps(), false, None).unwrap();
@@ -194,7 +198,7 @@ mod tests {
     #[test]
     fn unfree_package_denied_when_allow_unfree_is_false() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  allowUnfree: false\n  package:\n    stable:\n      - name: terraform\n",
+            "devShell:\n  runtime:\n    nix: {}\n  allowUnfree: false\n  package:\n    stable:\n      - name: terraform\n",
         ))
         .with_unfree_packages(&["terraform"]);
 
@@ -212,7 +216,7 @@ mod tests {
     #[test]
     fn unfree_package_allowed_when_allow_unfree_is_true() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  allowUnfree: true\n  package:\n    stable:\n      - name: terraform\n",
+            "devShell:\n  runtime:\n    nix: {}\n  allowUnfree: true\n  package:\n    stable:\n      - name: terraform\n",
         ))
         .with_unfree_packages(&["terraform"]);
 
@@ -225,7 +229,7 @@ mod tests {
     #[test]
     fn allow_unfree_defaults_to_true_when_omitted() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: terraform\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: terraform\n",
         ))
         .with_unfree_packages(&["terraform"]);
 
@@ -238,7 +242,7 @@ mod tests {
     #[test]
     fn failing_package_yields_exit_1_and_categorized_report() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: hello\n      - name: ghost-pkg\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: hello\n      - name: ghost-pkg\n",
         ))
         .with_failing_packages(&["ghost-pkg"]);
 
@@ -274,7 +278,7 @@ mod tests {
     #[test]
     fn pinned_only_config_is_validated_not_skipped() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
         ));
 
         let code = lint(&m.deps(), false, None).unwrap();
@@ -294,7 +298,7 @@ mod tests {
     #[test]
     fn pinned_name_that_does_not_exist_reports_categorized_error() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable: []\n    pinned:\n      - name: ghost-pkg\n        version: \"9.9.9\"\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable: []\n    pinned:\n      - name: ghost-pkg\n        version: \"9.9.9\"\n",
         ))
         .with_failing_packages(&["ghost-pkg"]);
 
@@ -311,7 +315,7 @@ mod tests {
     #[test]
     fn stable_and_pinned_are_counted_together_on_success() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: hello\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: hello\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
         ));
 
         let code = lint(&m.deps(), false, None).unwrap();
@@ -325,7 +329,7 @@ mod tests {
     #[test]
     fn lint_verifies_pinned_even_when_resolved_fields_present() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n        resolvedCommit: \"e607cb5\"\n        resolvedAttr: \"go_1_21\"\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n        resolvedCommit: \"e607cb5\"\n        resolvedAttr: \"go_1_21\"\n",
         ));
 
         let code = lint(&m.deps(), false, None).unwrap();
@@ -337,7 +341,7 @@ mod tests {
     #[test]
     fn lint_never_persists_config_even_after_resolving_versions() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
         ));
 
         let _ = lint(&m.deps(), false, None).unwrap();
@@ -348,7 +352,7 @@ mod tests {
     #[test]
     fn successful_version_resolution_preserves_valid_count_across_stable_and_pinned() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: hello\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: hello\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
         ));
 
         let code = lint(&m.deps(), false, None).unwrap();
@@ -362,7 +366,7 @@ mod tests {
     #[test]
     fn pinned_with_failing_name_eval_skips_resolver_call() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable: []\n    pinned:\n      - name: ghost-pkg\n        version: \"9.9.9\"\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable: []\n    pinned:\n      - name: ghost-pkg\n        version: \"9.9.9\"\n",
         ))
         .with_failing_packages(&["ghost-pkg"]);
 
@@ -375,7 +379,7 @@ mod tests {
     #[test]
     fn resolver_infra_failure_propagates_as_application_error() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
         ))
         .with_resolver_infra_failure();
 
@@ -390,7 +394,7 @@ mod tests {
     #[test]
     fn pinned_version_that_cannot_be_resolved_reports_version_not_found() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"9.9.9\"\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"9.9.9\"\n",
         ))
         .with_failing_versions(&[("go", "no matching commit")]);
 
@@ -408,7 +412,7 @@ mod tests {
     #[test]
     fn verbose_appends_raw_error_details() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: ghost-pkg\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: ghost-pkg\n",
         ))
         .with_failing_packages(&["ghost-pkg"]);
 

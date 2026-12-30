@@ -73,7 +73,7 @@ fn run_named_task(
             .report(&UseCaseEvent::ConfigDiagnostic(diagnostic.to_string()));
     }
 
-    let selected_runtime = config.dev_shell.select_runtime(runtime_override);
+    let selected_runtime = config.dev_shell.select_runtime(runtime_override)?;
 
     let tasks = config
         .dev_shell
@@ -140,8 +140,9 @@ fn available_tasks_summary(tasks: &HashMap<TaskName, TaskDef>) -> String {
 mod tests {
     use super::*;
     use crate::mocks::*;
+    use lnix_domain::RuntimeSelectionError;
 
-    const TASK_CONFIG: &str = "devShell:\n  package:\n    stable:\n      - name: bash\n  task:\n    greet:\n      description: Say hi\n      commands:\n        - echo hi {{.CLI_ARGS}}\n";
+    const TASK_CONFIG: &str = "devShell:\n  runtime:\n    default: nix\n    nix: {}\n    docker: {}\n  package:\n    stable:\n      - name: bash\n  task:\n    greet:\n      description: Say hi\n      commands:\n        - echo hi {{.CLI_ARGS}}\n";
 
     #[test]
     fn interpolates_args_and_runs_the_task_in_nix_by_default() {
@@ -182,8 +183,65 @@ mod tests {
     }
 
     #[test]
+    fn nix_override_on_docker_only_config_fails_before_any_side_effect() {
+        let m = Mocks::with_config(config_from_yaml(DOCKER_ONLY_WITH_SIDE_EFFECT_TARGETS));
+
+        let result = task(
+            &m.deps(),
+            Some("greet"),
+            &[],
+            Some(DevShellRuntimeOverride::Nix),
+        );
+
+        assert!(matches!(
+            result,
+            Err(ApplicationError::RuntimeSelection(
+                RuntimeSelectionError::NixNotDeclared
+            ))
+        ));
+        m.assert_nothing_happened();
+    }
+
+    #[test]
+    fn runtime_selection_error_precedes_task_lookup_errors() {
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  runtime:\n    docker: {}\n  package:\n    stable: []\n",
+        ));
+
+        let without_tasks = task(
+            &m.deps(),
+            Some("greet"),
+            &[],
+            Some(DevShellRuntimeOverride::Nix),
+        );
+
+        assert!(matches!(
+            without_tasks,
+            Err(ApplicationError::RuntimeSelection(
+                RuntimeSelectionError::NixNotDeclared
+            ))
+        ));
+
+        let m = Mocks::with_config(config_from_yaml(DOCKER_ONLY_WITH_SIDE_EFFECT_TARGETS));
+
+        let unknown_task = task(
+            &m.deps(),
+            Some("nonexistent"),
+            &[],
+            Some(DevShellRuntimeOverride::Nix),
+        );
+
+        assert!(matches!(
+            unknown_task,
+            Err(ApplicationError::RuntimeSelection(
+                RuntimeSelectionError::NixNotDeclared
+            ))
+        ));
+    }
+
+    #[test]
     fn warns_when_args_are_passed_to_a_task_without_the_placeholder() {
-        let config = "devShell:\n  package:\n    stable:\n      - name: bash\n  task:\n    build:\n      commands:\n        - cargo build\n";
+        let config = "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n  task:\n    build:\n      commands:\n        - cargo build\n";
         let m = Mocks::with_config(config_from_yaml(config));
 
         let code = task(&m.deps(), Some("build"), &["--release".to_string()], None).unwrap();
@@ -212,7 +270,7 @@ mod tests {
 
     #[test]
     fn does_not_warn_when_no_args_are_passed() {
-        let config = "devShell:\n  package:\n    stable:\n      - name: bash\n  task:\n    build:\n      commands:\n        - cargo build\n";
+        let config = "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n  task:\n    build:\n      commands:\n        - cargo build\n";
         let m = Mocks::with_config(config_from_yaml(config));
 
         task(&m.deps(), Some("build"), &[], None).unwrap();
@@ -228,7 +286,7 @@ mod tests {
     #[test]
     fn errors_when_no_tasks_are_defined() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
         ));
 
         let result = task(&m.deps(), Some("greet"), &[], None);
@@ -260,7 +318,7 @@ mod tests {
 
     #[test]
     fn lists_tasks_sorted_by_name_without_touching_nix() {
-        let config = "devShell:\n  package:\n    stable:\n      - name: bash\n  task:\n    zeta:\n      commands:\n        - echo z\n    alpha:\n      description: First task\n      commands:\n        - echo a\n";
+        let config = "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n  task:\n    zeta:\n      commands:\n        - echo z\n    alpha:\n      description: First task\n      commands:\n        - echo a\n";
         let m = Mocks::with_config(config_from_yaml(config));
 
         let code = task(&m.deps(), None, &[], None).unwrap();
@@ -284,7 +342,7 @@ mod tests {
     #[test]
     fn lists_empty_when_no_tasks_are_defined() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
         ));
 
         let code = task(&m.deps(), None, &[], None).unwrap();

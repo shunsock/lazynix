@@ -30,32 +30,32 @@ Claude Code 用の設定です。[Codex CLI 用の設定](./codex/lazynix.yaml)�
 ```yaml
 devShell:
   allowUnfree: true
-  runtime: docker
-  docker:
-    user: host
-    passEnv:
-      - ANTHROPIC_API_KEY
-      - CLAUDE_CODE_OAUTH_TOKEN
-    hiddenPaths:
-      - secret.env
-    volumes:
-      - type: volume
-        source: lazynix-example-claude-home
-        target: /home/lazynix/.claude
-      - type: bind
-        source: ./lazynix.yaml
-        target: /workspace/lazynix.yaml
-        readonly: true
-      - type: bind
-        source: ./.git/hooks
-        target: /workspace/.git/hooks
-        readonly: true
-        optional: true
-      - type: bind
-        source: ./.git/config
-        target: /workspace/.git/config
-        readonly: true
-        optional: true
+  runtime:
+    docker:
+      user: host
+      passEnv:
+        - ANTHROPIC_API_KEY
+        - CLAUDE_CODE_OAUTH_TOKEN
+      hiddenPaths:
+        - secret.env
+      volumes:
+        - type: volume
+          source: lazynix-example-claude-home
+          target: /home/lazynix/.claude
+        - type: bind
+          source: ./lazynix.yaml
+          target: /workspace/lazynix.yaml
+          readonly: true
+        - type: bind
+          source: ./.git/hooks
+          target: /workspace/.git/hooks
+          readonly: true
+          optional: true
+        - type: bind
+          source: ./.git/config
+          target: /workspace/.git/config
+          readonly: true
+          optional: true
   package:
     stable:
       - name: git
@@ -136,7 +136,8 @@ nix run github:shunsock/lazynix -- task agent "Write a hello world script in bas
 ```
 
 `agent` タスクは、エージェント自身の承認を無効にします。代わりにコンテナが隔離を担います。
-`--nix` を付けるとホスト上で直接動くため、このタスクには付けないでください。
+ホストで動かさないために、`runtime` には `nix` を宣言しないでください。
+この example は `docker` だけを宣言しているので、`--nix` を付けるとホストでは動かず、エラーになります。
 
 ## 守られるもの
 
@@ -147,7 +148,7 @@ nix run github:shunsock/lazynix -- task agent "Write a hello world script in bas
 
 ## 守られないもの
 
-- `hiddenPaths` が効くのは Docker で動かすときだけです。`lnix develop --nix` では隠れません。
+- `hiddenPaths` が効くのは Docker で動かすときだけです。ホストでは隠れません。`docker` だけを宣言していれば、`lnix develop --nix` はエラーになります。`nix` も宣言すると、`--nix` はホストで動き、何も隠れません。
 - 渡した API キーと volume に保存したログインは、エージェントから読めます。信頼できるリポジトリだけで使い、API キーには利用額の上限を付けてください。
 - 既定の `network: bridge` では、エージェントが読めるものはすべて外部へ送信できます。
 - Git の履歴は読めます。一度でもコミットした秘密情報は守れません。Git で管理しているファイルを隠すと、コンテナの中では変更または削除されたように見えます。

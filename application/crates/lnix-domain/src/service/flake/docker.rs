@@ -346,9 +346,10 @@ mod tests {
 
     #[test]
     fn tracks_host_arch_on_linux_by_default_and_protects_positional_args() {
-        let config: DevShellDefinition =
-            serde_yaml::from_str("devShell:\n  package:\n    stable:\n      - name: bash\n")
-                .unwrap();
+        let config: DevShellDefinition = serde_yaml::from_str(
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
+        )
+        .unwrap();
 
         let bindings = render_docker_let_bindings(&config, &[]);
         let output = render_docker_package_output(&config, &[]);
@@ -391,20 +392,21 @@ mod tests {
         let config: DevShellDefinition = serde_yaml::from_str(
             r#"
 devShell:
-  docker:
-    volumes:
-      - type: volume
-        source: uv-cache
-        target: /home/lazynix/.cache/uv
-      - type: volume
-        source: pip-cache
-        target: /home/lazynix/.cache/pip
-      - type: bind
-        source: ~/.gitconfig
-        target: /home/lazynix/.gitconfig
-      - type: bind
-        source: ./data
-        target: /data
+  runtime:
+    docker:
+      volumes:
+        - type: volume
+          source: uv-cache
+          target: /home/lazynix/.cache/uv
+        - type: volume
+          source: pip-cache
+          target: /home/lazynix/.cache/pip
+        - type: bind
+          source: ~/.gitconfig
+          target: /home/lazynix/.gitconfig
+        - type: bind
+          source: ./data
+          target: /data
   package:
     stable:
       - name: bash
@@ -437,9 +439,10 @@ devShell:
 
     #[test]
     fn renders_no_mount_point_commands_without_volumes() {
-        let config: DevShellDefinition =
-            serde_yaml::from_str("devShell:\n  package:\n    stable:\n      - name: bash\n")
-                .unwrap();
+        let config: DevShellDefinition = serde_yaml::from_str(
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
+        )
+        .unwrap();
 
         let output = render_docker_package_output(&config, &[]);
 
@@ -452,10 +455,11 @@ devShell:
         let config: DevShellDefinition = serde_yaml::from_str(
             r#"
 devShell:
-  docker:
-    os: linux
-    arch: amd64
-    workdir: /app
+  runtime:
+    docker:
+      os: linux
+      arch: amd64
+      workdir: /app
   package:
     stable:
       - name: python312
@@ -489,8 +493,10 @@ devShell:
 
     #[test]
     fn renders_base_runtime_packages_only_when_package_section_is_omitted() {
-        let config: DevShellDefinition =
-            serde_yaml::from_str("devShell:\n  shellHook:\n    - echo hi\n").unwrap();
+        let config: DevShellDefinition = serde_yaml::from_str(
+            "devShell:\n  runtime:\n    nix: {}\n  shellHook:\n    - echo hi\n",
+        )
+        .unwrap();
 
         let output = render_docker_package_output(&config, &[]);
 

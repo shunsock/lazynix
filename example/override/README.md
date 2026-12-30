@@ -31,6 +31,8 @@ Both keys are optional and independent. The value has the form
 
 ```yaml
 devShell:
+  runtime:
+    nix: {}
   allowUnfree: true
   package:
     stable:

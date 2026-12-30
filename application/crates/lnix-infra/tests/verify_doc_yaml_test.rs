@@ -107,14 +107,14 @@ fn collect_markdown(dir: &Path, out: &mut Vec<PathBuf>) {
 
 #[test]
 fn parses_valid_new_schema_block() {
-    let yaml = "devShell:\n  package:\n    stable:\n      - name: hello\n";
+    let yaml = "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: hello\n";
     let parsed: Result<DevShellDefinition, _> = serde_yaml::from_str(yaml);
     assert!(parsed.is_ok(), "expected Ok, got {:?}", parsed.err());
 }
 
 #[test]
 fn rejects_pre_v03_bare_string_schema() {
-    let yaml = "devShell:\n  package:\n    stable:\n      - python312\n";
+    let yaml = "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - python312\n";
     let parsed: Result<DevShellDefinition, _> = serde_yaml::from_str(yaml);
     assert!(
         parsed.is_err(),

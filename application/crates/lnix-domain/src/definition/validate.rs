@@ -397,13 +397,13 @@ mod tests {
 
     #[test]
     fn accepts_config_with_valid_task() {
-        let yaml = r#"devShell: {package: {stable: [{name: bash}]}, task: {sync: {commands: ["uv sync"]}}}"#;
+        let yaml = r#"devShell: {runtime: {nix: {}}, package: {stable: [{name: bash}]}, task: {sync: {commands: ["uv sync"]}}}"#;
         assert_valid(&parse(yaml));
     }
 
     #[test]
     fn reports_no_packages_as_diagnostic() {
-        let config = parse(r#"devShell: {package: {stable: []}}"#);
+        let config = parse(r#"devShell: {runtime: {nix: {}}, package: {stable: []}}"#);
         assert_eq!(
             validate_config(&config).unwrap(),
             vec![Diagnostic::NoPackages]
@@ -412,7 +412,7 @@ mod tests {
 
     #[test]
     fn reports_no_packages_as_diagnostic_when_package_section_is_omitted() {
-        let config = parse(r#"devShell: {shellHook: ["echo hi"]}"#);
+        let config = parse(r#"devShell: {runtime: {nix: {}}, shellHook: ["echo hi"]}"#);
         assert_eq!(
             validate_config(&config).unwrap(),
             vec![Diagnostic::NoPackages]
@@ -431,7 +431,7 @@ mod tests {
             .map(|(n, v)| format!(r#"{{name: {n}, version: "{}"}}"#, escape_yaml(v)))
             .collect::<Vec<_>>()
             .join(", ");
-        format!("devShell: {{package: {{pinned: [{items}]}}}}")
+        format!("devShell: {{runtime: {{nix: {{}}}}, package: {{pinned: [{items}]}}}}")
     }
 
     fn parse_pinned(entries: &[(&str, &str)]) -> DevShellDefinition {
@@ -526,6 +526,8 @@ mod tests {
     fn rejects_a_pinned_package_shadowing_a_stable_one() {
         let yaml = r#"
 devShell:
+  runtime:
+    nix: {}
   package:
     stable:
       - name: go
@@ -548,6 +550,8 @@ devShell:
     fn rejects_the_same_name_declared_stable_and_unstable() {
         let yaml = r#"
 devShell:
+  runtime:
+    nix: {}
   package:
     stable:
       - name: ripgrep
@@ -567,8 +571,7 @@ devShell:
 
     #[test]
     fn rejects_task_with_empty_commands() {
-        let yaml =
-            r#"devShell: {package: {stable: [{name: bash}]}, task: {empty-task: {commands: []}}}"#;
+        let yaml = r#"devShell: {runtime: {nix: {}}, package: {stable: [{name: bash}]}, task: {empty-task: {commands: []}}}"#;
         let config = parse(yaml);
         let expected = ValidationError::EmptyTaskCommands("empty-task".to_string());
         assert_rejects(&config, expected);
@@ -578,7 +581,8 @@ devShell:
     fn static_validate_config_does_not_emit_docker_only_warnings() {
         let yaml = r#"
 devShell:
-  runtime: docker
+  runtime:
+    docker: {}
   package:
     stable:
       - name: bash
@@ -597,6 +601,8 @@ devShell:
     fn diagnoses_unmounted_dotenv_and_shell_alias_paths_including_lexical_escapes() {
         let yaml = r#"
 devShell:
+  runtime:
+    nix: {}
   package:
     stable:
       - name: bash
@@ -632,7 +638,7 @@ devShell:
 
     fn docker_yaml(network: &str, ports: &str) -> DevShellDefinition {
         parse(&format!(
-            "devShell:\n  runtime: docker\n  docker:\n    network: {network}\n    ports: {ports}\n  package:\n    stable:\n      - name: bash\n"
+            "devShell:\n  runtime:\n    docker:\n      network: {network}\n      ports: {ports}\n  package:\n    stable:\n      - name: bash\n"
         ))
     }
 
@@ -655,7 +661,8 @@ devShell:
     fn does_not_warn_when_ports_can_be_published_or_are_absent() {
         let bridge_with_ports = docker_yaml("bridge", r#"["8080:8080"]"#);
         let none_without_ports = docker_yaml("none", "[]");
-        let no_docker_section = parse("devShell: {package: {stable: [{name: bash}]}}");
+        let no_docker_section =
+            parse("devShell: {runtime: {nix: {}}, package: {stable: [{name: bash}]}}");
 
         assert!(diagnose_docker_discarded_port_mappings(&bridge_with_ports).is_empty());
         assert!(diagnose_docker_discarded_port_mappings(&none_without_ports).is_empty());
@@ -666,6 +673,8 @@ devShell:
     fn diagnoses_unmounted_path_on_explicit_optional_dotenv_entry() {
         let yaml = r#"
 devShell:
+  runtime:
+    nix: {}
   package:
     stable:
       - name: bash
@@ -688,12 +697,13 @@ devShell:
     fn rejects_docker_volume_target_conflicting_with_workdir() {
         let yaml = r#"
 devShell:
-  docker:
-    workdir: /app
-    volumes:
-      - type: volume
-        source: cache
-        target: /app
+  runtime:
+    docker:
+      workdir: /app
+      volumes:
+        - type: volume
+          source: cache
+          target: /app
   package:
     stable:
       - name: bash
@@ -709,7 +719,7 @@ devShell:
     fn rejects_docker_volume_target_at_or_beneath_hidden_path() {
         for target in ["/workspace/secrets", "/workspace/secrets/cache"] {
             let config = parse(&format!(
-                "devShell:\n  docker:\n    hiddenPaths: [secrets]\n    volumes:\n      - {{type: volume, source: cache, target: {target}}}\n  package:\n    stable:\n      - name: bash\n"
+                "devShell:\n  runtime:\n    docker:\n      hiddenPaths: [secrets]\n      volumes:\n        - {{type: volume, source: cache, target: {target}}}\n  package:\n    stable:\n      - name: bash\n"
             ));
             assert_rejects(
                 &config,
@@ -721,14 +731,14 @@ devShell:
         }
 
         assert_valid(&parse(
-            "devShell:\n  docker:\n    hiddenPaths: [secrets]\n    volumes:\n      - {type: volume, source: cache, target: /workspace/secrets-cache}\n      - {type: volume, source: other, target: /data/secrets}\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    docker:\n      hiddenPaths: [secrets]\n      volumes:\n        - {type: volume, source: cache, target: /workspace/secrets-cache}\n        - {type: volume, source: other, target: /data/secrets}\n  package:\n    stable:\n      - name: bash\n",
         ));
     }
 
     #[test]
     fn diagnoses_dotenv_and_shell_alias_concealed_by_hidden_paths() {
         let config = parse(
-            "devShell:\n  docker:\n    hiddenPaths: [.env, private]\n  env:\n    dotenv: [./.env, .env.public]\n  shellAlias: [private/aliases.sh, aliases.sh]\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    docker:\n      hiddenPaths: [.env, private]\n  env:\n    dotenv: [./.env, .env.public]\n  shellAlias: [private/aliases.sh, aliases.sh]\n  package:\n    stable:\n      - name: bash\n",
         );
 
         assert_eq!(
@@ -750,7 +760,7 @@ devShell:
             "LAZYNIX_TEST_MODE",
         ] {
             let yaml = format!(
-                "devShell:\n  docker:\n    passEnv:\n      - GITHUB_TOKEN\n      - {reserved}\n  package:\n    stable:\n      - name: bash\n"
+                "devShell:\n  runtime:\n    docker:\n      passEnv:\n        - GITHUB_TOKEN\n        - {reserved}\n  package:\n    stable:\n      - name: bash\n"
             );
             let config = parse(&yaml);
             assert_rejects(
@@ -763,7 +773,7 @@ devShell:
     #[test]
     fn accepts_non_reserved_docker_pass_env_names() {
         let config = parse(
-            "devShell:\n  docker:\n    passEnv:\n      - GITHUB_TOKEN\n      - HOMEBREW_PREFIX\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    docker:\n      passEnv:\n        - GITHUB_TOKEN\n        - HOMEBREW_PREFIX\n  package:\n    stable:\n      - name: bash\n",
         );
         assert_valid(&config);
     }
@@ -772,14 +782,15 @@ devShell:
     fn rejects_duplicate_docker_volume_targets() {
         let yaml = r#"
 devShell:
-  docker:
-    volumes:
-      - type: volume
-        source: cache-a
-        target: /data
-      - type: bind
-        source: ./local
-        target: /data
+  runtime:
+    docker:
+      volumes:
+        - type: volume
+          source: cache-a
+          target: /data
+        - type: bind
+          source: ./local
+          target: /data
   package:
     stable:
       - name: bash
@@ -795,24 +806,25 @@ devShell:
     fn diagnoses_host_bind_mounts_outside_workspace_and_ignores_workspace_or_named_volumes() {
         let yaml = r#"
 devShell:
-  docker:
-    volumes:
-      - type: volume
-        source: uv-cache
-        target: /home/lazynix/.cache/uv
-      - type: bind
-        source: ./local-data
-        target: /data/local
-      - type: bind
-        source: ~/.gitconfig
-        target: /home/lazynix/.gitconfig
-        readonly: true
-      - type: bind
-        source: /opt/datasets
-        target: /data/shared
-      - type: bind
-        source: ../sibling
-        target: /data/sibling
+  runtime:
+    docker:
+      volumes:
+        - type: volume
+          source: uv-cache
+          target: /home/lazynix/.cache/uv
+        - type: bind
+          source: ./local-data
+          target: /data/local
+        - type: bind
+          source: ~/.gitconfig
+          target: /home/lazynix/.gitconfig
+          readonly: true
+        - type: bind
+          source: /opt/datasets
+          target: /data/shared
+        - type: bind
+          source: ../sibling
+          target: /data/sibling
   package:
     stable:
       - name: bash

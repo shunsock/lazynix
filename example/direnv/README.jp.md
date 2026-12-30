@@ -17,6 +17,8 @@ direnv は、今使っているシェルに環境を読み込みます。
 
 ```yaml
 devShell:
+  runtime:
+    nix: {}
   allowUnfree: true
   package:
     stable:

@@ -14,6 +14,8 @@
 
 ```yaml
 devShell:
+  runtime:
+    nix: {}
   allowUnfree: true
   env:
     dotenv:

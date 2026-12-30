@@ -46,7 +46,10 @@ pub(crate) fn load_config_with_runtime(
     runtime_override: Option<DevShellRuntimeOverride>,
 ) -> Result<(LoadedConfig, SelectedRuntime), ApplicationError> {
     let validated = read_validated_config(deps)?;
-    let selected_runtime = validated.config.dev_shell.select_runtime(runtime_override);
+    let selected_runtime = validated
+        .config
+        .dev_shell
+        .select_runtime(runtime_override)?;
     Ok((resolve_pinned(deps, validated)?, selected_runtime))
 }
 
@@ -241,7 +244,9 @@ mod tests {
     const OVERRIDDEN_SHA: &str = "deafdeafdeafdeafdeafdeafdeafdeafdeafdeaf";
 
     fn config_with_pinned(entries: &[(&str, &str)]) -> DevShellDefinition {
-        let mut yaml = String::from("devShell:\n  package:\n    stable: []\n    pinned:\n");
+        let mut yaml = String::from(
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable: []\n    pinned:\n",
+        );
         for (name, version) in entries {
             yaml.push_str(&format!(
                 "      - name: {}\n        version: \"{}\"\n",
@@ -327,7 +332,9 @@ mod tests {
 
     #[test]
     fn no_pinned_entries_no_resolver_calls() {
-        let m = Mocks::with_config(config_from_yaml("devShell:\n  package:\n    stable: []\n"));
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable: []\n",
+        ));
         let mut config = m.repo.read_config().unwrap();
 
         resolve_pinned_packages(&m.deps(), &mut config).unwrap();
@@ -353,7 +360,7 @@ mod tests {
     #[test]
     fn already_resolved_inline_still_uses_cache() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n        resolvedCommit: OLD\n        resolvedAttr: OLD\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n        resolvedCommit: OLD\n        resolvedAttr: OLD\n",
         ))
         .with_flake_reader(MockFlakeReader::new(resolutions_from(&[(
             "go",
@@ -396,7 +403,7 @@ mod tests {
     #[test]
     fn write_flake_reports_nothing_when_git_tracking_is_skipped() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
         ));
         let loaded = LoadedConfig {
             config: m.repo.read_config().unwrap(),
@@ -418,7 +425,7 @@ mod tests {
     #[test]
     fn write_flake_reports_git_intent_to_add_when_tracked() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
         ))
         .with_git_track_outcome(GitTrackOutcome::Tracked(vec!["flake.nix".to_string()]));
         let loaded = LoadedConfig {
@@ -460,7 +467,9 @@ mod tests {
 
     #[test]
     fn check_flake_reports_up_to_date_and_returns_zero_when_identical() {
-        let config = config_from_yaml("devShell:\n  package:\n    stable:\n      - name: bash\n");
+        let config = config_from_yaml(
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
+        );
         let rendered = render_flake(&config, None, None);
         let m = Mocks::with_config(config.clone())
             .with_flake_reader(MockFlakeReader::empty().with_raw(rendered));
@@ -477,7 +486,9 @@ mod tests {
 
     #[test]
     fn check_flake_reports_missing_and_returns_one_when_no_flake_exists() {
-        let config = config_from_yaml("devShell:\n  package:\n    stable:\n      - name: bash\n");
+        let config = config_from_yaml(
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
+        );
         let m = Mocks::with_config(config.clone()).with_flake_reader(MockFlakeReader::empty());
 
         let code = check_flake(&m.deps(), &loaded_from(config)).unwrap();
@@ -492,7 +503,9 @@ mod tests {
 
     #[test]
     fn check_flake_reports_out_of_date_with_a_diff_and_returns_one() {
-        let config = config_from_yaml("devShell:\n  package:\n    stable:\n      - name: bash\n");
+        let config = config_from_yaml(
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
+        );
         let m = Mocks::with_config(config.clone())
             .with_flake_reader(MockFlakeReader::empty().with_raw("stale contents\n"));
 
@@ -508,7 +521,9 @@ mod tests {
 
     #[test]
     fn check_flake_never_writes_the_flake_file() {
-        let config = config_from_yaml("devShell:\n  package:\n    stable:\n      - name: bash\n");
+        let config = config_from_yaml(
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
+        );
         let m = Mocks::with_config(config.clone())
             .with_flake_reader(MockFlakeReader::empty().with_raw("stale contents\n"));
 

@@ -15,6 +15,8 @@ For installing the `lnix` command permanently, see [Installation](../../README.m
 
 ```yaml
 devShell:
+  runtime:
+    nix: {}
   allowUnfree: true
   package:
     stable:

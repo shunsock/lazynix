@@ -23,6 +23,8 @@ Nix is a wonderful tool, but functional languages are unfamiliar to many people.
 
 ```yaml
 devShell:
+  runtime:
+    nix: {}
   allowUnfree: true
   package:
     stable:

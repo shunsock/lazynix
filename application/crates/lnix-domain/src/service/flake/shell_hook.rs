@@ -298,13 +298,15 @@ mod tests {
             .map(|f| format!("    - \"{f}\"\n"))
             .collect::<String>();
         config_from_yaml(&format!(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n  shellAlias:\n{items}"
+            "devShell:\n  runtime:\n    nix: {{}}\n  package:\n    stable:\n      - name: bash\n  shellAlias:\n{items}"
         ))
     }
 
     #[test]
     fn omits_path_wrappers_when_shell_alias_is_empty() {
-        let config = config_from_yaml("devShell:\n  package:\n    stable:\n      - name: bash\n");
+        let config = config_from_yaml(
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
+        );
 
         let hook = compose_shell_hook(&config);
 
@@ -394,9 +396,11 @@ mod tests {
 
     #[test]
     fn renders_nothing_when_shell_hook_is_omitted_or_empty() {
-        let omitted = config_from_yaml("devShell:\n  package:\n    stable:\n      - name: bash\n");
+        let omitted = config_from_yaml(
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
+        );
         let empty = config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n  shellHook: []\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n  shellHook: []\n",
         );
 
         assert_eq!(compose_shell_hook(&omitted), "");
@@ -408,6 +412,8 @@ mod tests {
         let config = config_from_yaml(
             r#"
 devShell:
+  runtime:
+    nix: {}
   package:
     stable:
       - name: bash
@@ -442,6 +448,8 @@ devShell:
         let config = config_from_yaml(
             r#"
 devShell:
+  runtime:
+    nix: {}
   package:
     stable:
       - name: bash
@@ -460,6 +468,8 @@ devShell:
         let config = config_from_yaml(
             r#"
 devShell:
+  runtime:
+    nix: {}
   package:
     stable:
       - name: bash
@@ -480,6 +490,8 @@ devShell:
         let config = config_from_yaml(
             r#"
 devShell:
+  runtime:
+    nix: {}
   package:
     stable:
       - name: bash
@@ -500,6 +512,8 @@ devShell:
         let config = config_from_yaml(
             r#"
 devShell:
+  runtime:
+    nix: {}
   package:
     stable:
       - name: bash
@@ -527,6 +541,8 @@ devShell:
         let config = config_from_yaml(
             r#"
 devShell:
+  runtime:
+    nix: {}
   package:
     stable:
       - name: bash
@@ -576,6 +592,8 @@ devShell:
         let config = config_from_yaml(
             r#"
 devShell:
+  runtime:
+    nix: {}
   package:
     stable:
       - name: bash
@@ -595,6 +613,8 @@ devShell:
         let config = config_from_yaml(
             r#"
 devShell:
+  runtime:
+    nix: {}
   package:
     stable:
       - name: bash
@@ -613,6 +633,8 @@ devShell:
         let config = config_from_yaml(
             r#"
 devShell:
+  runtime:
+    nix: {}
   package:
     stable:
       - name: bash
@@ -631,6 +653,8 @@ devShell:
         let config = config_from_yaml(
             r#"
 devShell:
+  runtime:
+    nix: {}
   package:
     stable:
       - name: bash
@@ -652,6 +676,8 @@ devShell:
         let config = config_from_yaml(
             r#"
 devShell:
+  runtime:
+    nix: {}
   package:
     stable:
       - name: bash

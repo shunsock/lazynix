@@ -1,35 +1,36 @@
 devShell:
   allowUnfree: true
-  # Optional: Default execution runtime ("nix" or "docker").
-  # Can also be switched per invocation with `--docker` or `--nix`.
-  # runtime: nix
-
-  # Optional: Isolated Docker container configuration (used when runtime is
-  # "docker" or `--docker` is passed on the CLI).
-  # Remove the comment marks (#) below to customize:
-  # docker:
-  #   os: linux
-  #   arch: x86_64
-  #   workdir: /workspace
-  #   network: bridge
-  #   readonly: false
-  #   user: host
-  #   ports:
-  #     - "127.0.0.1:8080:8080"
-  #   passEnv:
-  #     - GITHUB_TOKEN
-  #   volumes:
-  #     - type: volume
-  #       source: lazynix-cache
-  #       target: /home/lazynix/.cache
-  #     - type: bind
-  #       source: ~/.gitconfig
-  #       target: /home/lazynix/.gitconfig
-  #       readonly: true
-  #       optional: true
-  #   # Files and directories that appear empty inside the container
-  #   hiddenPaths:
-  #     - .env
+  # Where commands may run. Declare at least one of `nix` and `docker`;
+  # anything not declared here is refused, even with `--nix` or `--docker`.
+  runtime:
+    nix: {}
+    # To also allow an isolated Docker container, remove the comment marks (#)
+    # below. When both are declared, `default` picks the one used when no
+    # `--nix` / `--docker` flag is given. Settings go inside `docker:`.
+    # default: docker
+    # docker:
+    #   os: linux
+    #   arch: x86_64
+    #   workdir: /workspace
+    #   network: bridge
+    #   readonly: false
+    #   user: host
+    #   ports:
+    #     - "127.0.0.1:8080:8080"
+    #   passEnv:
+    #     - GITHUB_TOKEN
+    #   volumes:
+    #     - type: volume
+    #       source: lazynix-cache
+    #       target: /home/lazynix/.cache
+    #     - type: bind
+    #       source: ~/.gitconfig
+    #       target: /home/lazynix/.gitconfig
+    #       readonly: true
+    #       optional: true
+    #   # Files and directories that appear empty inside the container
+    #   hiddenPaths:
+    #     - .env
 
   package:
     stable:

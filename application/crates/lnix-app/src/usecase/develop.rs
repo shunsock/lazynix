@@ -46,12 +46,12 @@ pub fn develop(
 mod tests {
     use super::*;
     use crate::mocks::*;
-    use lnix_domain::{ConfigError, DockerExecutionError};
+    use lnix_domain::{ConfigError, DockerExecutionError, RuntimeSelectionError};
 
     #[test]
     fn writes_flake_and_enters_nix_shell_by_default() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
         ));
 
         let code = develop(&m.deps(), false, None).unwrap();
@@ -77,7 +77,7 @@ mod tests {
     #[test]
     fn updates_lock_when_requested() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
         ));
 
         let code = develop(&m.deps(), true, None).unwrap();
@@ -109,7 +109,7 @@ mod tests {
     #[test]
     fn missing_dotenv_fails_before_writing_flake() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n  env:\n    dotenv:\n      - .env\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n  env:\n    dotenv:\n      - .env\n",
         ))
         .with_missing_env_files();
 
@@ -125,7 +125,7 @@ mod tests {
     #[test]
     fn missing_optional_dotenv_does_not_fail() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n  env:\n    dotenv:\n      - path: .env.local\n        optional: true\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n  env:\n    dotenv:\n      - path: .env.local\n        optional: true\n",
         ))
         .with_missing_env_files();
 
@@ -138,7 +138,7 @@ mod tests {
     #[test]
     fn resolves_pinned_packages_and_renders_them_into_flake() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
         ));
 
         develop(&m.deps(), false, None).unwrap();
@@ -153,7 +153,9 @@ mod tests {
 
     #[test]
     fn emits_config_diagnostic_for_empty_package_list() {
-        let m = Mocks::with_config(config_from_yaml("devShell:\n  package:\n    stable: []\n"));
+        let m = Mocks::with_config(config_from_yaml(
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable: []\n",
+        ));
 
         develop(&m.deps(), false, None).unwrap();
 
@@ -166,7 +168,7 @@ mod tests {
     #[test]
     fn enters_docker_shell_when_yaml_runtime_is_docker() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  runtime: docker\n  docker:\n    workdir: /app\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    docker:\n      workdir: /app\n  package:\n    stable:\n      - name: bash\n",
         ));
 
         let code = develop(&m.deps(), false, None).unwrap();
@@ -194,7 +196,7 @@ mod tests {
     #[test]
     fn cli_docker_override_switches_nix_config_into_docker_and_emits_unmounted_diagnostics() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  runtime: nix\n  package:\n    stable:\n      - name: bash\n  env:\n    dotenv:\n      - /etc/host.env\n  shellAlias:\n    - ~/.bash_aliases\n",
+            "devShell:\n  runtime:\n    default: nix\n    nix: {}\n    docker: {}\n  package:\n    stable:\n      - name: bash\n  env:\n    dotenv:\n      - /etc/host.env\n  shellAlias:\n    - ~/.bash_aliases\n",
         ));
 
         let code = develop(&m.deps(), false, Some(DevShellRuntimeOverride::Docker)).unwrap();
@@ -215,7 +217,7 @@ mod tests {
     #[test]
     fn docker_runtime_warns_when_ports_are_discarded_by_network_none() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  runtime: docker\n  docker:\n    network: none\n    ports:\n      - \"8080:8080\"\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    docker:\n      network: none\n      ports:\n        - \"8080:8080\"\n  package:\n    stable:\n      - name: bash\n",
         ));
 
         let code = develop(&m.deps(), false, None).unwrap();
@@ -231,7 +233,7 @@ mod tests {
     #[test]
     fn nix_runtime_does_not_warn_about_discarded_docker_ports() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  docker:\n    network: none\n    ports:\n      - \"8080:8080\"\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    default: nix\n    nix: {}\n    docker:\n      network: none\n      ports:\n        - \"8080:8080\"\n  package:\n    stable:\n      - name: bash\n",
         ));
 
         develop(&m.deps(), false, None).unwrap();
@@ -247,7 +249,7 @@ mod tests {
     #[test]
     fn cli_nix_override_switches_docker_config_back_to_native_nix_without_docker_warnings() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  runtime: docker\n  package:\n    stable:\n      - name: bash\n  shellAlias:\n    - ~/.bash_aliases\n",
+            "devShell:\n  runtime:\n    default: docker\n    nix: {}\n    docker: {}\n  package:\n    stable:\n      - name: bash\n  shellAlias:\n    - ~/.bash_aliases\n",
         ));
 
         let code = develop(&m.deps(), false, Some(DevShellRuntimeOverride::Nix)).unwrap();
@@ -264,9 +266,24 @@ mod tests {
     }
 
     #[test]
+    fn nix_override_on_docker_only_config_fails_before_any_side_effect() {
+        let m = Mocks::with_config(config_from_yaml(DOCKER_ONLY_WITH_SIDE_EFFECT_TARGETS));
+
+        let result = develop(&m.deps(), true, Some(DevShellRuntimeOverride::Nix));
+
+        assert!(matches!(
+            result,
+            Err(ApplicationError::RuntimeSelection(
+                RuntimeSelectionError::NixNotDeclared
+            ))
+        ));
+        m.assert_nothing_happened();
+    }
+
+    #[test]
     fn docker_prepare_failure_short_circuits_before_entering_container() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  runtime: docker\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    docker: {}\n  package:\n    stable:\n      - name: bash\n",
         ))
         .with_failing_docker_prepare();
 
@@ -286,16 +303,16 @@ mod tests {
         let m = Mocks::with_config(config_from_yaml(
             r#"
 devShell:
-  runtime: docker
-  docker:
-    passEnv:
-      - MISSING_SECRET
-    volumes:
-      - type: bind
-        source: ~/.gitconfig
-        target: /home/lazynix/.gitconfig
-        readonly: true
-        optional: true
+  runtime:
+    docker:
+      passEnv:
+        - MISSING_SECRET
+      volumes:
+        - type: bind
+          source: ~/.gitconfig
+          target: /home/lazynix/.gitconfig
+          readonly: true
+          optional: true
   package:
     stable:
       - name: bash
@@ -321,7 +338,7 @@ devShell:
     #[test]
     fn docker_resolve_options_failure_short_circuits_before_preparing_image() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  runtime: docker\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    docker: {}\n  package:\n    stable:\n      - name: bash\n",
         ))
         .with_failing_docker_resolve_options();
 

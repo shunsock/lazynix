@@ -276,6 +276,48 @@ impl std::fmt::Display for Diagnostic {
     }
 }
 
+/// Raised when a CLI flag asks for a runtime that `lazynix.yaml` did not
+/// declare under `devShell.runtime`.
+#[derive(Error, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeSelectionError {
+    #[error(
+        "`nix` is not declared in `runtime`; add `nix: {{}}` under `runtime` to run on the host"
+    )]
+    NixNotDeclared,
+
+    #[error(
+        "`docker` is not declared in `runtime`; add `docker:` under `runtime` to run in a container"
+    )]
+    DockerNotDeclared,
+}
+
+/// Why `devShell.runtime` could not be turned into a
+/// [`crate::DeclaredRuntimes`]. Surfaces through serde as a YAML parse error.
+#[derive(Error, Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RuntimeDeclarationError {
+    #[error("`runtime` is missing; declare `nix: {{}}` or `docker:` under it")]
+    Missing,
+
+    #[error(
+        "`runtime` declares neither `nix` nor `docker`; declare `nix: {{}}` or `docker:` under it"
+    )]
+    NothingDeclared,
+
+    #[error("`default` under `runtime` is required when both `nix` and `docker` are declared")]
+    DefaultRequired,
+
+    #[error("`default` under `runtime` is `{0}`, but `{0}` is not declared under `runtime`")]
+    DefaultNotDeclared(&'static str),
+
+    #[error("`runtime: {value}` is the 0.8.0 syntax; {hint}")]
+    LegacyRuntimeValue { value: String, hint: &'static str },
+
+    #[error(
+        "`docker:` directly under `devShell` is the 0.8.0 syntax; move `docker:` under `runtime:`"
+    )]
+    LegacyDockerSection,
+}
+
 /// Failures reading or writing the project's own configuration files,
 /// raised through [`crate::interface::persistence::ConfigRepository`].
 #[derive(Error, Debug)]

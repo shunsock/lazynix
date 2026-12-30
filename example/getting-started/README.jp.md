@@ -26,6 +26,8 @@ vim lazynix.yaml # lazynix.yaml を編集する
 
 ```yaml
 devShell:
+  runtime:
+    nix: {}
   allowUnfree: true
   package:
     stable:

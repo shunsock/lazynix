@@ -2,6 +2,8 @@
 #[allow(dead_code)]
 pub fn minimal_config() -> String {
     r#"devShell:
+  runtime:
+    nix: {}
   allowUnfree: true
   package:
     stable:
@@ -17,6 +19,8 @@ pub fn minimal_config() -> String {
 pub fn config_with_packages(stable: &[&str], unstable: &[&str]) -> String {
     format!(
         r#"devShell:
+  runtime:
+    nix: {{}}
   allowUnfree: true
   package:
     stable:
@@ -52,6 +56,8 @@ pub fn config_with_packages(stable: &[&str], unstable: &[&str]) -> String {
 pub fn config_with_test_commands(tests: &[&str]) -> String {
     format!(
         r#"devShell:
+  runtime:
+    nix: {{}}
   allowUnfree: true
   package:
     stable:
@@ -85,6 +91,8 @@ pub fn config_with_tasks(tasks: &[(&str, Vec<&str>, Option<&str>)]) -> String {
 
     format!(
         r#"devShell:
+  runtime:
+    nix: {{}}
   allowUnfree: true
   package:
     stable:
@@ -101,6 +109,8 @@ pub fn config_with_tasks(tasks: &[(&str, Vec<&str>, Option<&str>)]) -> String {
 #[allow(dead_code)]
 pub fn invalid_yaml_config() -> String {
     r#"devShell:
+  runtime:
+    nix: {}
   allowUnfree: true
   package:
     stable:

@@ -51,7 +51,7 @@ mod tests {
     #[test]
     fn bundles_all_ports_and_dispatches_through_dyn() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
         ));
         let deps = m.deps();
 
