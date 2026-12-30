@@ -24,6 +24,24 @@ use crate::deps::Deps;
 use crate::event::UseCaseEvent;
 use crate::reporter::ReporterPort;
 
+// One shared fixture so a schema change is edited here once, not in every
+// test that needs a docker-only config with pinned, test and task entries.
+pub(crate) const DOCKER_ONLY_WITH_SIDE_EFFECT_TARGETS: &str = r#"devShell:
+  runtime:
+    docker: {}
+  package:
+    stable: []
+    pinned:
+      - name: go
+        version: "1.21.13"
+  test:
+    - cargo test
+  task:
+    greet:
+      commands:
+        - echo hi
+"#;
+
 pub(crate) fn config_from_yaml(yaml: &str) -> DevShellDefinition {
     serde_yaml::from_str(yaml).unwrap()
 }

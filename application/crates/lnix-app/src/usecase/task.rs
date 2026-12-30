@@ -184,9 +184,7 @@ mod tests {
 
     #[test]
     fn nix_override_on_docker_only_config_fails_before_any_side_effect() {
-        let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  runtime:\n    docker: {}\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n  test:\n    - cargo test\n  task:\n    greet:\n      commands:\n        - echo hi\n",
-        ));
+        let m = Mocks::with_config(config_from_yaml(DOCKER_ONLY_WITH_SIDE_EFFECT_TARGETS));
 
         let result = task(
             &m.deps(),
@@ -224,9 +222,7 @@ mod tests {
             ))
         ));
 
-        let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  runtime:\n    docker: {}\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n  test:\n    - cargo test\n  task:\n    greet:\n      commands:\n        - echo hi\n",
-        ));
+        let m = Mocks::with_config(config_from_yaml(DOCKER_ONLY_WITH_SIDE_EFFECT_TARGETS));
 
         let unknown_task = task(
             &m.deps(),
