@@ -7,7 +7,7 @@ Run the exact same Nix-defined DevShell inside an isolated Linux Docker containe
 ## Pre-Requirements
 
 - [Nix](https://nixos.org/download/)
-- Docker (Docker Desktop, OrbStack, Colima, or `dockerd`) when using `runtime: docker` or `--docker`
+- Docker (Docker Desktop, OrbStack, Colima, or `dockerd`) when running on the `docker` runtime (the default here, or `--docker`)
   - On macOS (Darwin), images build natively without a Nix Linux builder whenever the declared Linux packages hit the Nix binary cache. A Linux builder (e.g., OrbStack, Determinate Nix, or `nix.linux-builder`) is only needed when building uncached Linux packages from source.
 
 ## Configuration
@@ -15,27 +15,29 @@ Run the exact same Nix-defined DevShell inside an isolated Linux Docker containe
 ```yaml
 devShell:
   allowUnfree: true
-  runtime: docker
-  docker:
-    os: linux
-    arch: x86_64
-    workdir: /workspace
-    network: bridge
-    readonly: false
-    user: host
-    ports:
-      - "127.0.0.1:8080:8080"
-    passEnv:
-      - GITHUB_TOKEN
-    volumes:
-      - type: volume
-        source: lazynix-example-uv-cache
-        target: /home/lazynix/.cache/uv
-      - type: bind
-        source: ~/.gitconfig
-        target: /home/lazynix/.gitconfig
-        readonly: true
-        optional: true
+  runtime:
+    default: docker
+    nix: {}
+    docker:
+      os: linux
+      arch: x86_64
+      workdir: /workspace
+      network: bridge
+      readonly: false
+      user: host
+      ports:
+        - "127.0.0.1:8080:8080"
+      passEnv:
+        - GITHUB_TOKEN
+      volumes:
+        - type: volume
+          source: lazynix-example-uv-cache
+          target: /home/lazynix/.cache/uv
+        - type: bind
+          source: ~/.gitconfig
+          target: /home/lazynix/.gitconfig
+          readonly: true
+          optional: true
   package:
     stable:
       - name: python312
@@ -49,7 +51,7 @@ devShell:
 ## Switching Between Docker and Nix Native
 
 ```bash
-# Enter isolated Docker container (default when runtime: docker)
+# Enter isolated Docker container (the `default: docker` runtime)
 lnix develop
 
 # Run a single command inside the isolated Docker container
@@ -58,7 +60,7 @@ lnix run -- python --version
 # Temporarily run on the host via native `nix develop`
 lnix develop --nix
 
-# In projects with `runtime: nix` (the default), opt into Docker per command
+# Explicitly choose Docker (also works when `default` is `nix`)
 lnix develop --docker
 ```
 
@@ -69,7 +71,8 @@ See the [coding agent example](../coding_agent/README.md).
 
 ## Notes
 
-- CLI flags take precedence over `runtime` in `lazynix.yaml`.
+- `runtime` lists the runtimes you allow. This example declares both `nix` and `docker`, so `default` is required. It picks the runtime when you pass no flag.
+- `--nix` and `--docker` choose among the declared runtimes. A runtime you did not declare is an error. To allow only Docker, remove `nix: {}` and `default`.
 - Both `type: volume` and `type: bind` accept `readonly: true`. The default is `false`.
 - `arch` is optional and accepts `x86_64` (`amd64`) or `aarch64` (`arm64`).
 - Set `network: none` for full network isolation. Docker discards `ports` with `none`

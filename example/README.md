@@ -38,7 +38,7 @@ Flags shared by several commands:
 
 - `--update`: update `flake.lock` first
 - `--no-regen`: skip regenerating `flake.nix`
-- `--docker` / `--nix`: choose the runtime, overriding `devShell.runtime`
+- `--docker` / `--nix`: choose the runtime from those declared under `devShell.runtime` (an undeclared runtime is an error)
 
 ### Config Directory
 

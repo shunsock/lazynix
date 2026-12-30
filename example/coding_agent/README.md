@@ -26,32 +26,32 @@ This is the configuration for Claude Code. The [one for Codex CLI](./codex/lazyn
 ```yaml
 devShell:
   allowUnfree: true
-  runtime: docker
-  docker:
-    user: host
-    passEnv:
-      - ANTHROPIC_API_KEY
-      - CLAUDE_CODE_OAUTH_TOKEN
-    hiddenPaths:
-      - secret.env
-    volumes:
-      - type: volume
-        source: lazynix-example-claude-home
-        target: /home/lazynix/.claude
-      - type: bind
-        source: ./lazynix.yaml
-        target: /workspace/lazynix.yaml
-        readonly: true
-      - type: bind
-        source: ./.git/hooks
-        target: /workspace/.git/hooks
-        readonly: true
-        optional: true
-      - type: bind
-        source: ./.git/config
-        target: /workspace/.git/config
-        readonly: true
-        optional: true
+  runtime:
+    docker:
+      user: host
+      passEnv:
+        - ANTHROPIC_API_KEY
+        - CLAUDE_CODE_OAUTH_TOKEN
+      hiddenPaths:
+        - secret.env
+      volumes:
+        - type: volume
+          source: lazynix-example-claude-home
+          target: /home/lazynix/.claude
+        - type: bind
+          source: ./lazynix.yaml
+          target: /workspace/lazynix.yaml
+          readonly: true
+        - type: bind
+          source: ./.git/hooks
+          target: /workspace/.git/hooks
+          readonly: true
+          optional: true
+        - type: bind
+          source: ./.git/config
+          target: /workspace/.git/config
+          readonly: true
+          optional: true
   package:
     stable:
       - name: git
@@ -132,7 +132,7 @@ nix run github:shunsock/lazynix -- task agent "Write a hello world script in bas
 ```
 
 The `agent` task turns off the approvals of the agent itself. The container is the
-sandbox instead, so do not run this task with `--nix`, which runs it directly on your host.
+sandbox instead, so do not declare `nix` under `runtime`. This example declares only `docker`, so `--nix` fails with an error instead of running on your host.
 
 ## What Is Protected
 
@@ -143,7 +143,7 @@ sandbox instead, so do not run this task with `--nix`, which runs it directly on
 
 ## What Is Not Protected
 
-- `hiddenPaths` applies to the Docker runtime only, not to `lnix develop --nix`.
+- `hiddenPaths` applies to the Docker runtime only, not to the host. With `docker` as the only declared runtime, `lnix develop --nix` is an error. If you also declare `nix`, `--nix` runs on the host and hides nothing.
 - The agent can read the API key you pass to it and the login saved in the volume. Open only repositories you trust, and use a key with a spending limit.
 - With the default `network: bridge`, the agent can send anything it can read to the internet.
 - Git history is still readable, so a secret that was ever committed is not protected. If a hidden file is tracked by Git, it shows up as changed or deleted inside the container.

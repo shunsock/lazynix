@@ -5,8 +5,9 @@
 //! (which owns *how* the file is written).
 
 use lnix_domain::{
-    DevShellDefinition, DockerContainerConfig, DockerContainerUser, DockerTargetArch, Env,
-    PinnedPackageEntry, render_flake,
+    DevShellDefinition, DevShellRuntimeOverride, DockerContainerConfig, DockerContainerUser,
+    DockerTargetArch, Env, PinnedPackageEntry, RuntimeSelectionError, SelectedRuntime,
+    render_flake,
 };
 
 const YAML_TEMPLATE: &str = include_str!("../templates/lazynix.yaml.template");
@@ -86,20 +87,53 @@ fn yaml_template_documents_task_usage() {
     );
 }
 
-#[test]
-fn yaml_template_documents_valid_docker_configuration() {
-    let (_, after_header) = YAML_TEMPLATE
-        .split_once("  # docker:\n")
-        .expect("template must contain commented `docker:` block");
-    let docker_yaml = after_header
+/// Removes the comment marks from the `default:` and `docker:` examples under
+/// `runtime:`, the way a user enabling them would.
+fn template_with_runtime_examples_enabled() -> String {
+    let mut in_docker_example = false;
+    YAML_TEMPLATE
         .lines()
-        .map_while(|line| line.strip_prefix("  #   "))
+        .map(|line| {
+            let is_docker_example_body = in_docker_example && line.starts_with("    #   ");
+            in_docker_example = is_docker_example_body || line == "    # docker:";
+            let enabled = line == "    # default: docker" || in_docker_example;
+            match line.strip_prefix("    # ").filter(|_| enabled) {
+                Some(rest) => format!("    {rest}"),
+                None => line.to_string(),
+            }
+        })
         .collect::<Vec<_>>()
-        .join("\n");
+        .join("\n")
+}
 
-    let parsed: DockerContainerConfig =
-        serde_yaml::from_str(&docker_yaml).expect("commented docker example must parse");
+#[test]
+fn yaml_template_declares_only_nix_runtime() {
+    let config: DevShellDefinition =
+        serde_yaml::from_str(YAML_TEMPLATE).expect("lazynix.yaml.template must parse");
+    let dev_shell = &config.dev_shell;
 
+    assert!(dev_shell.docker_config().is_none());
+    assert_eq!(dev_shell.select_runtime(None), Ok(SelectedRuntime::Nix));
+    assert_eq!(
+        dev_shell.select_runtime(Some(DevShellRuntimeOverride::Nix)),
+        Ok(SelectedRuntime::Nix)
+    );
+    assert_eq!(
+        dev_shell.select_runtime(Some(DevShellRuntimeOverride::Docker)),
+        Err(RuntimeSelectionError::DockerNotDeclared)
+    );
+}
+
+#[test]
+fn yaml_template_docker_and_default_examples_declare_both_runtimes() {
+    let enabled = template_with_runtime_examples_enabled();
+    let config: DevShellDefinition =
+        serde_yaml::from_str(&enabled).expect("template with examples enabled must parse");
+    let dev_shell = &config.dev_shell;
+
+    let parsed: &DockerContainerConfig = dev_shell
+        .docker_config()
+        .expect("enabling the docker example declares docker");
     assert_eq!(parsed.arch, Some(DockerTargetArch::X86_64));
     assert_eq!(parsed.workdir.as_str(), "/workspace");
     assert_eq!(parsed.network.as_str(), "bridge");
@@ -109,6 +143,15 @@ fn yaml_template_documents_valid_docker_configuration() {
     assert_eq!(parsed.pass_env.len(), 1);
     assert_eq!(parsed.volumes.len(), 2);
     assert_eq!(parsed.hidden_paths.len(), 1);
+
+    assert!(matches!(
+        dev_shell.select_runtime(None),
+        Ok(SelectedRuntime::Docker(_))
+    ));
+    assert_eq!(
+        dev_shell.select_runtime(Some(DevShellRuntimeOverride::Nix)),
+        Ok(SelectedRuntime::Nix)
+    );
 }
 
 #[test]

@@ -38,7 +38,7 @@
 
 - `--update`: 先に `flake.lock` を更新する
 - `--no-regen`: `flake.nix` の再生成を省く
-- `--docker` / `--nix`: `devShell.runtime` より優先してランタイムを選ぶ
+- `--docker` / `--nix`: `devShell.runtime` に宣言したランタイムから選ぶ。宣言していないランタイムを指定するとエラーになる
 
 ### 設定ディレクトリ
 
