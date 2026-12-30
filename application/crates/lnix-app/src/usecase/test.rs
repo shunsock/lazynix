@@ -1,6 +1,6 @@
 //! `lnix test` — generate the flake and run declared test commands.
 
-use lnix_domain::{DevShellRuntime, DevShellRuntimeOverride, resolve_effective_dev_shell_runtime};
+use lnix_domain::{DevShellRuntimeOverride, SelectedRuntime};
 
 use crate::deps::Deps;
 use crate::error::ApplicationError;
@@ -20,7 +20,7 @@ pub fn test(
     update_lock: bool,
     runtime_override: Option<DevShellRuntimeOverride>,
 ) -> Result<i32, ApplicationError> {
-    let loaded = pipeline::load_config(d)?;
+    let (loaded, selected_runtime) = pipeline::load_config_with_runtime(d, runtime_override)?;
 
     if loaded.config.dev_shell.test.is_empty() {
         return Err(ApplicationError::NoTestCommands);
@@ -29,17 +29,13 @@ pub fn test(
     pipeline::write_flake(d, &loaded)?;
     pipeline::maybe_update_lock(d, update_lock)?;
 
-    let effective_runtime =
-        resolve_effective_dev_shell_runtime(runtime_override, loaded.config.dev_shell.runtime);
-
-    match effective_runtime {
-        DevShellRuntime::Nix => {
+    match selected_runtime {
+        SelectedRuntime::Nix => {
             d.reporter.report(&UseCaseEvent::EnteringTestRun);
             Ok(d.nix.test()?)
         }
-        DevShellRuntime::Docker => {
+        SelectedRuntime::Docker(docker_config) => {
             emit_docker_runtime_diagnostics(d, &loaded.config);
-            let docker_config = loaded.config.dev_shell.effective_docker_config();
             let resolved_options = resolve_docker_runtime_options_with_events(d, &docker_config)?;
             let image = prepare_docker_image_with_events(d)?;
             d.reporter.report(&UseCaseEvent::EnteringTestRun);

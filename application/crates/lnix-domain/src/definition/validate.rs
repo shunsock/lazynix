@@ -108,7 +108,7 @@ fn reject_duplicate_package_names(package: &crate::Package) -> Result<(), Valida
 /// is already bound to the project workspace) or duplicate another
 /// entry's `target`.
 fn reject_conflicting_docker_volumes(config: &DevShellDefinition) -> Result<(), ValidationError> {
-    let Some(docker) = &config.dev_shell.docker else {
+    let Some(docker) = config.dev_shell.docker_config() else {
         return Ok(());
     };
     let workdir = docker.workdir.as_str();
@@ -136,7 +136,7 @@ fn reject_conflicting_docker_volumes(config: &DevShellDefinition) -> Result<(), 
 fn reject_docker_volumes_inside_hidden_paths(
     config: &DevShellDefinition,
 ) -> Result<(), ValidationError> {
-    let Some(docker) = &config.dev_shell.docker else {
+    let Some(docker) = config.dev_shell.docker_config() else {
         return Ok(());
     };
     for mount in &docker.volumes {
@@ -177,7 +177,7 @@ const RESERVED_DOCKER_PASS_ENV_NAMES: &[&str] = &[
 /// Rejects `docker.passEnv` entries listed in
 /// [`RESERVED_DOCKER_PASS_ENV_NAMES`].
 fn reject_reserved_docker_pass_env(config: &DevShellDefinition) -> Result<(), ValidationError> {
-    let Some(docker) = &config.dev_shell.docker else {
+    let Some(docker) = config.dev_shell.docker_config() else {
         return Ok(());
     };
     match docker
@@ -220,7 +220,7 @@ pub fn diagnose_docker_unmounted_host_paths(config: &DevShellDefinition) -> Vec<
 /// Finds `env.dotenv` and `shellAlias` entries concealed by
 /// `docker.hiddenPaths`, which the container therefore cannot load.
 pub fn diagnose_docker_hidden_paths(config: &DevShellDefinition) -> Vec<Diagnostic> {
-    let Some(docker) = &config.dev_shell.docker else {
+    let Some(docker) = config.dev_shell.docker_config() else {
         return Vec::new();
     };
     let is_hidden = |path: &str| docker.hidden_paths.iter().any(|hidden| hidden.covers(path));
@@ -249,7 +249,7 @@ pub fn diagnose_docker_hidden_paths(config: &DevShellDefinition) -> Vec<Diagnost
 /// Returns at most one diagnostic listing every configured mapping, so
 /// the warning reads as a single misconfiguration rather than N.
 pub fn diagnose_docker_discarded_port_mappings(config: &DevShellDefinition) -> Vec<Diagnostic> {
-    let Some(docker) = &config.dev_shell.docker else {
+    let Some(docker) = config.dev_shell.docker_config() else {
         return Vec::new();
     };
     if docker.ports.is_empty() || !docker.network.discards_published_ports() {
@@ -270,7 +270,7 @@ pub fn diagnose_docker_discarded_port_mappings(config: &DevShellDefinition) -> V
 /// or `..` traversal) so the user receives a security and portability
 /// warning before entering the container.
 pub fn diagnose_docker_host_bind_mounts(config: &DevShellDefinition) -> Vec<Diagnostic> {
-    let Some(docker) = &config.dev_shell.docker else {
+    let Some(docker) = config.dev_shell.docker_config() else {
         return Vec::new();
     };
     let mut diagnostics = Vec::new();

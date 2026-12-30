@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 
 use lnix_domain::{
-    DevShellRuntime, DevShellRuntimeOverride, TaskDef, TaskName, cli_args_would_be_dropped,
-    interpolate_command, list_tasks, resolve_effective_dev_shell_runtime, validate_config,
+    DevShellRuntimeOverride, SelectedRuntime, TaskDef, TaskName, cli_args_would_be_dropped,
+    interpolate_command, list_tasks, validate_config,
 };
 
 use crate::deps::Deps;
@@ -73,10 +73,7 @@ fn run_named_task(
             .report(&UseCaseEvent::ConfigDiagnostic(diagnostic.to_string()));
     }
 
-    let configured_runtime = config.dev_shell.runtime;
-    let docker_config = config.dev_shell.effective_docker_config();
-    let effective_runtime =
-        resolve_effective_dev_shell_runtime(runtime_override, configured_runtime);
+    let selected_runtime = config.dev_shell.select_runtime(runtime_override);
 
     let tasks = config
         .dev_shell
@@ -99,15 +96,15 @@ fn run_named_task(
     let commands = interpolate_command(&task_def.commands, args);
     let task_description = task_def.description.clone();
 
-    match effective_runtime {
-        DevShellRuntime::Nix => {
+    match selected_runtime {
+        SelectedRuntime::Nix => {
             d.reporter.report(&UseCaseEvent::RunningTask {
                 name: task_name,
                 description: task_description,
             });
             Ok(d.nix.run_task(&commands)?)
         }
-        DevShellRuntime::Docker => {
+        SelectedRuntime::Docker(docker_config) => {
             emit_docker_runtime_diagnostics(d, &config);
             let resolved_options = resolve_docker_runtime_options_with_events(d, &docker_config)?;
             let image = prepare_docker_image_with_events(d)?;

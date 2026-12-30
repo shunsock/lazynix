@@ -23,19 +23,6 @@ pub enum DevShellRuntimeOverride {
     Docker,
 }
 
-/// Resolves the effective [`DevShellRuntime`] with precedence:
-/// CLI flag > `lazynix.yaml` (`devShell.runtime`) > default (`Nix`).
-pub fn resolve_effective_dev_shell_runtime(
-    cli_override: Option<DevShellRuntimeOverride>,
-    configured_runtime: DevShellRuntime,
-) -> DevShellRuntime {
-    match cli_override {
-        Some(DevShellRuntimeOverride::Docker) => DevShellRuntime::Docker,
-        Some(DevShellRuntimeOverride::Nix) => DevShellRuntime::Nix,
-        None => configured_runtime,
-    }
-}
-
 /// A structured volume or bind mount entry declared under
 /// `devShell.docker.volumes`.
 ///
@@ -273,31 +260,5 @@ ports:
                 "should reject misspelled docker field in {bad_yaml:?}"
             );
         }
-    }
-
-    #[test]
-    fn cli_runtime_override_takes_precedence_over_yaml_runtime() {
-        assert_eq!(
-            resolve_effective_dev_shell_runtime(
-                Some(DevShellRuntimeOverride::Docker),
-                DevShellRuntime::Nix
-            ),
-            DevShellRuntime::Docker
-        );
-        assert_eq!(
-            resolve_effective_dev_shell_runtime(
-                Some(DevShellRuntimeOverride::Nix),
-                DevShellRuntime::Docker
-            ),
-            DevShellRuntime::Nix
-        );
-        assert_eq!(
-            resolve_effective_dev_shell_runtime(None, DevShellRuntime::Docker),
-            DevShellRuntime::Docker
-        );
-        assert_eq!(
-            resolve_effective_dev_shell_runtime(None, DevShellRuntime::Nix),
-            DevShellRuntime::Nix
-        );
     }
 }
