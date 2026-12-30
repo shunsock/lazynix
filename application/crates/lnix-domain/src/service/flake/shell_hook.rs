@@ -206,11 +206,6 @@ fn render_shell_alias_loading(alias_files: &[String]) -> String {
 }
 
 fn render_user_hook(shell_hook: &[String]) -> String {
-    // CONSTRAINT: this default banner line must redirect to stderr。
-    // REASON: it runs before `<cmd>`, so stdout would leak into it。
-    if shell_hook.is_empty() {
-        return String::from("            echo \"Welcome to LazyNix DevShell!\" >&2");
-    }
     shell_hook
         .iter()
         .map(|cmd| format!("            {}", cmd))
@@ -398,15 +393,14 @@ mod tests {
     }
 
     #[test]
-    fn defaults_to_welcome_message_when_empty() {
-        let config = config_from_yaml("devShell:\n  package:\n    stable:\n      - name: bash\n");
-
-        let hook = compose_shell_hook(&config);
-
-        assert_eq!(
-            hook,
-            "            echo \"Welcome to LazyNix DevShell!\" >&2"
+    fn renders_nothing_when_shell_hook_is_omitted_or_empty() {
+        let omitted = config_from_yaml("devShell:\n  package:\n    stable:\n      - name: bash\n");
+        let empty = config_from_yaml(
+            "devShell:\n  package:\n    stable:\n      - name: bash\n  shellHook: []\n",
         );
+
+        assert_eq!(compose_shell_hook(&omitted), "");
+        assert_eq!(compose_shell_hook(&empty), "");
     }
 
     #[test]

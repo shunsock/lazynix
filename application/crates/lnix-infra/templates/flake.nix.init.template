@@ -23,7 +23,7 @@
           config.allowUnfree = true;
         };
         lazynixShellHookScript = ''
-            echo Welcome to LazyNix DevShell!
+
         '';
         lazynixDockerTargetSystem = builtins.replaceStrings [ "darwin" ] [ "linux" ] system;
         lazynixDockerStablePackages =

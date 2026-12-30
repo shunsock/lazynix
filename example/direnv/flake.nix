@@ -24,8 +24,6 @@
         };
         lazynixShellHookScript = ''
             export PYTHONPATH="./src"
-
-            echo "Welcome to LazyNix DevShell!" >&2
         '';
         lazynixDockerTargetSystem = builtins.replaceStrings [ "darwin" ] [ "linux" ] system;
         lazynixDockerStablePackages =
