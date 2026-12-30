@@ -132,9 +132,11 @@ fn yaml_template_documents_required_and_optional_dotenv_entries() {
 }
 
 #[test]
-fn templates_do_not_print_a_greeting() {
-    assert!(!YAML_TEMPLATE.contains("Welcome to LazyNix"));
-    assert!(!FLAKE_INIT_TEMPLATE.contains("Welcome to LazyNix"));
+fn yaml_template_leaves_shell_hook_empty() {
+    let config: DevShellDefinition =
+        serde_yaml::from_str(YAML_TEMPLATE).expect("lazynix.yaml.template must parse");
+
+    assert!(config.dev_shell.shell_hook.is_empty());
 }
 
 #[test]
