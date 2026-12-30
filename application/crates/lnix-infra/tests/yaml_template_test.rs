@@ -90,13 +90,27 @@ fn yaml_template_documents_task_usage() {
 /// Removes the comment marks from the `default:` and `docker:` examples under
 /// `runtime:`, the way a user enabling them would.
 fn template_with_runtime_examples_enabled() -> String {
-    let mut in_docker_example = false;
-    YAML_TEMPLATE
-        .lines()
-        .map(|line| {
-            let is_docker_example_body = in_docker_example && line.starts_with("    #   ");
-            in_docker_example = is_docker_example_body || line == "    # docker:";
-            let enabled = line == "    # default: docker" || in_docker_example;
+    let lines: Vec<&str> = YAML_TEMPLATE.lines().collect();
+    let position_of = |marker: &str| {
+        lines
+            .iter()
+            .position(|line| *line == marker)
+            .unwrap_or_else(|| panic!("template must contain `{marker}`"))
+    };
+
+    let default_line = position_of("    # default: docker");
+    let docker_header = position_of("    # docker:");
+    let docker_body_len = lines[docker_header + 1..]
+        .iter()
+        .take_while(|line| line.starts_with("    #   "))
+        .count();
+    let docker_example = docker_header..=docker_header + docker_body_len;
+
+    lines
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            let enabled = index == default_line || docker_example.contains(&index);
             match line.strip_prefix("    # ").filter(|_| enabled) {
                 Some(rest) => format!("    {rest}"),
                 None => line.to_string(),

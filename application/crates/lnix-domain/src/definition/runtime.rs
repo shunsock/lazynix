@@ -38,22 +38,18 @@ impl DeclaredRuntimes {
             (Self::Docker(_), Some(DevShellRuntimeOverride::Nix)) => {
                 Err(RuntimeSelectionError::NixNotDeclared)
             }
-            (Self::Both { docker, .. }, Some(DevShellRuntimeOverride::Docker))
-            | (
-                Self::Both {
-                    default: DevShellRuntime::Docker,
-                    docker,
-                },
-                None,
-            ) => Ok(SelectedRuntime::Docker(docker.clone())),
-            (Self::Both { .. }, Some(DevShellRuntimeOverride::Nix))
-            | (
-                Self::Both {
-                    default: DevShellRuntime::Nix,
-                    ..
-                },
-                None,
-            ) => Ok(SelectedRuntime::Nix),
+            (Self::Both { default, docker }, flag) => {
+                // Resolve the effective choice first: both are declared, so
+                // the flag only decides between them and never fails.
+                let want = flag.map_or(*default, |flag| match flag {
+                    DevShellRuntimeOverride::Nix => DevShellRuntime::Nix,
+                    DevShellRuntimeOverride::Docker => DevShellRuntime::Docker,
+                });
+                Ok(match want {
+                    DevShellRuntime::Nix => SelectedRuntime::Nix,
+                    DevShellRuntime::Docker => SelectedRuntime::Docker(docker.clone()),
+                })
+            }
         }
     }
 }
