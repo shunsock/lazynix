@@ -478,7 +478,8 @@ pinnedPkgs-go-1-21-13.go_1_21_second
         let config: lnix_domain::DevShellDefinition = serde_yaml::from_str(&format!(
             r#"
 devShell:
-  runtime: docker
+  runtime:
+    docker: {{}}
   package:
     stable:
       - name: python312

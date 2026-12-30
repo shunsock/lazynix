@@ -21,6 +21,8 @@ Nixは素晴らしいツールですが、関数型言語は多くの人にと�
 
 ```yaml
 devShell:
+  runtime:
+    nix: {}
   allowUnfree: true
   package:
     stable:

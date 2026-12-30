@@ -26,6 +26,8 @@ vim lazynix.yaml # edit lazynix.yaml
 
 ```yaml
 devShell:
+  runtime:
+    nix: {}
   allowUnfree: true
   package:
     stable:

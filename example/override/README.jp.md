@@ -31,6 +31,8 @@ override-stable-package: "github:NixOS/nixpkgs/nixos-25.11"
 
 ```yaml
 devShell:
+  runtime:
+    nix: {}
   allowUnfree: true
   package:
     stable:

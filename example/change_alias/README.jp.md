@@ -16,6 +16,8 @@
 
 ```yaml
 devShell:
+  runtime:
+    nix: {}
   allowUnfree: true
   package:
     stable:

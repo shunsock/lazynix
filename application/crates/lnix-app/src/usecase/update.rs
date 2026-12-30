@@ -31,7 +31,7 @@ mod tests {
     #[test]
     fn regenerates_the_flake_then_updates_the_lock_unconditionally() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
         ));
 
         let code = update(&m.deps()).unwrap();
@@ -64,7 +64,7 @@ mod tests {
     #[test]
     fn resolves_pinned_packages_and_renders_them_before_updating() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
         ));
 
         update(&m.deps()).unwrap();

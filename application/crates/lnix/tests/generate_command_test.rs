@@ -56,7 +56,9 @@ fn test_generate_writes_flake_nix_without_nix_subprocess() {
 
 #[test]
 fn test_generate_succeeds_without_package_section() {
-    let temp_dir = setup_test_dir_with_config("devShell:\n  shellHook:\n    - echo hi\n");
+    let temp_dir = setup_test_dir_with_config(
+        "devShell:\n  runtime:\n    nix: {}\n  shellHook:\n    - echo hi\n",
+    );
 
     lnix_cmd()
         .env("PATH", "")
@@ -167,7 +169,7 @@ fn test_generate_check_fails_and_leaves_flake_untouched_when_out_of_date() {
 #[test]
 fn test_generate_rejects_duplicate_package_without_writing_flake() {
     let temp_dir = setup_test_dir_with_config(
-        "devShell:\n  package:\n    stable:\n      - name: ripgrep\n    unstable:\n      - name: ripgrep\n",
+        "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: ripgrep\n    unstable:\n      - name: ripgrep\n",
     );
 
     lnix_cmd()

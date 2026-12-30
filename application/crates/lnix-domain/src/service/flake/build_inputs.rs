@@ -56,7 +56,7 @@ mod tests {
 
     #[test]
     fn emits_placeholder_when_no_packages() {
-        let config = config_from_yaml("devShell:\n  package: {}\n");
+        let config = config_from_yaml("devShell:\n  runtime:\n    nix: {}\n  package: {}\n");
 
         let build_inputs = render_build_inputs(&config, &[]);
 
@@ -68,6 +68,8 @@ mod tests {
         let config = config_from_yaml(
             r#"
 devShell:
+  runtime:
+    nix: {}
   package:
     stable:
       - name: python312

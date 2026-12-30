@@ -77,6 +77,8 @@ use lnix_domain::DevShellDefinition;
 
 let yaml = r#"
 devShell:
+  runtime:
+    nix: {}
   package:
     stable:
       - name: bash

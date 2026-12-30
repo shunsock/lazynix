@@ -40,7 +40,7 @@ mod tests {
     #[test]
     fn writes_flake_with_configured_package_and_returns_zero() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
         ));
 
         let code = generate(&m.deps(), false).unwrap();
@@ -56,7 +56,7 @@ mod tests {
     #[test]
     fn does_not_enter_the_dev_shell() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
         ));
 
         generate(&m.deps(), false).unwrap();
@@ -67,7 +67,7 @@ mod tests {
     #[test]
     fn does_not_execute_any_ad_hoc_command() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
         ));
 
         generate(&m.deps(), false).unwrap();
@@ -78,7 +78,7 @@ mod tests {
     #[test]
     fn does_not_update_the_flake_lock() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
         ));
 
         generate(&m.deps(), false).unwrap();
@@ -102,7 +102,7 @@ mod tests {
     #[test]
     fn resolves_pinned_packages_and_renders_them_into_flake() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
         ));
 
         generate(&m.deps(), false).unwrap();
@@ -118,7 +118,7 @@ mod tests {
     #[test]
     fn generate_does_not_write_back_lazynix_yaml_when_pinned_resolves() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
         ))
         .with_flake_reader(MockFlakeReader::empty());
 
@@ -138,7 +138,7 @@ mod tests {
             },
         );
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
         ))
         .with_flake_reader(MockFlakeReader::new(cached));
 
@@ -156,7 +156,7 @@ mod tests {
     #[test]
     fn missing_dotenv_fails_before_writing_flake() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n  env:\n    dotenv:\n      - .env\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n  env:\n    dotenv:\n      - .env\n",
         ))
         .with_missing_env_files();
 
@@ -171,7 +171,9 @@ mod tests {
 
     #[test]
     fn check_returns_zero_and_never_writes_when_flake_matches() {
-        let config = config_from_yaml("devShell:\n  package:\n    stable:\n      - name: bash\n");
+        let config = config_from_yaml(
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
+        );
         let rendered = lnix_domain::render_flake(&config, None, None);
         let m = Mocks::with_config(config)
             .with_flake_reader(MockFlakeReader::empty().with_raw(rendered));
@@ -185,7 +187,7 @@ mod tests {
     #[test]
     fn check_returns_one_when_flake_is_missing() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
         ))
         .with_flake_reader(MockFlakeReader::empty());
 
@@ -198,7 +200,7 @@ mod tests {
     #[test]
     fn check_returns_one_when_flake_is_out_of_date() {
         let m = Mocks::with_config(config_from_yaml(
-            "devShell:\n  package:\n    stable:\n      - name: bash\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n",
         ))
         .with_flake_reader(MockFlakeReader::empty().with_raw("stale\n"));
 
@@ -219,7 +221,7 @@ mod tests {
             },
         );
         let config = config_from_yaml(
-            "devShell:\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable: []\n    pinned:\n      - name: go\n        version: \"1.21.13\"\n",
         );
         let rendered_with_cache = {
             let mut cached_config = config.clone();

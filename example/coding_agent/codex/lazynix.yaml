@@ -1,29 +1,29 @@
 devShell:
-  runtime: docker
-  docker:
-    user: host
-    passEnv:
-      - OPENAI_API_KEY
-    hiddenPaths:
-      - secret.env
-    volumes:
-      - type: volume
-        source: lazynix-example-codex-home
-        target: /home/lazynix/.codex
-      - type: bind
-        source: ./lazynix.yaml
-        target: /workspace/lazynix.yaml
-        readonly: true
-      - type: bind
-        source: ./.git/hooks
-        target: /workspace/.git/hooks
-        readonly: true
-        optional: true
-      - type: bind
-        source: ./.git/config
-        target: /workspace/.git/config
-        readonly: true
-        optional: true
+  runtime:
+    docker:
+      user: host
+      passEnv:
+        - OPENAI_API_KEY
+      hiddenPaths:
+        - secret.env
+      volumes:
+        - type: volume
+          source: lazynix-example-codex-home
+          target: /home/lazynix/.codex
+        - type: bind
+          source: ./lazynix.yaml
+          target: /workspace/lazynix.yaml
+          readonly: true
+        - type: bind
+          source: ./.git/hooks
+          target: /workspace/.git/hooks
+          readonly: true
+          optional: true
+        - type: bind
+          source: ./.git/config
+          target: /workspace/.git/config
+          readonly: true
+          optional: true
   package:
     stable:
       - name: git

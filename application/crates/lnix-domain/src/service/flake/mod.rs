@@ -131,7 +131,8 @@ pub fn render_flake(
 mod tests {
     use super::*;
 
-    const BASIC: &str = "devShell:\n  package:\n    stable:\n      - name: bash\n";
+    const BASIC: &str =
+        "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: bash\n";
 
     fn render_from_yaml(yaml: &str, override_stable_url: Option<&str>) -> String {
         render_from_yaml_with_overrides(yaml, override_stable_url, None)
@@ -194,7 +195,7 @@ mod tests {
 
     #[test]
     fn propagates_allow_unfree_flag() {
-        let yaml = "devShell:\n  allowUnfree: false\n  package:\n    stable:\n      - name: bash\n";
+        let yaml = "devShell:\n  runtime:\n    nix: {}\n  allowUnfree: false\n  package:\n    stable:\n      - name: bash\n";
 
         let flake = render_from_yaml(yaml, None);
 
@@ -206,6 +207,8 @@ mod tests {
     fn renders_pinned_package_end_to_end_for_native_and_docker() {
         let yaml = r#"
 devShell:
+  runtime:
+    nix: {}
   package:
     stable:
       - name: bash
@@ -229,6 +232,8 @@ devShell:
     fn skips_unresolved_pinned_package() {
         let yaml = r#"
 devShell:
+  runtime:
+    nix: {}
   package:
     stable:
       - name: bash

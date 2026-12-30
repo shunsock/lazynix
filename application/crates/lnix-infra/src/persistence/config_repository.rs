@@ -56,7 +56,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         fs::write(
             dir.path().join("lazynix.yaml"),
-            "devShell:\n  package:\n    stable:\n      - name: python312\n",
+            "devShell:\n  runtime:\n    nix: {}\n  package:\n    stable:\n      - name: python312\n",
         )
         .unwrap();
 

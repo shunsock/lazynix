@@ -59,14 +59,14 @@ fn test_docker_and_nix_flags_are_mutually_exclusive() {
 fn test_generate_renders_docker_image_with_explicit_arch_and_workdir() {
     let yaml = r#"
 devShell:
-  runtime: docker
-  docker:
-    os: linux
-    arch: arm64
-    workdir: /app
-    network: none
-    ports:
-      - "8080:8080"
+  runtime:
+    docker:
+      os: linux
+      arch: arm64
+      workdir: /app
+      network: none
+      ports:
+        - "8080:8080"
   package:
     stable:
       - name: python312
@@ -94,8 +94,9 @@ devShell:
 fn test_generate_rejects_unsupported_docker_os_with_clear_error() {
     let yaml = r#"
 devShell:
-  docker:
-    os: darwin
+  runtime:
+    docker:
+      os: darwin
   package:
     stable:
       - name: bash
@@ -116,8 +117,9 @@ devShell:
 fn test_generate_rejects_invalid_docker_arch_with_clear_error() {
     let yaml = r#"
 devShell:
-  docker:
-    arch: sparc64
+  runtime:
+    docker:
+      arch: sparc64
   package:
     stable:
       - name: bash
@@ -140,7 +142,8 @@ devShell:
 fn test_docker_runtime_reports_missing_docker_cli_when_path_is_empty() {
     let yaml = r#"
 devShell:
-  runtime: docker
+  runtime:
+    docker: {}
   package:
     stable:
       - name: bash
@@ -165,24 +168,24 @@ devShell:
 fn test_generate_accepts_phase2_docker_options_and_renders_non_root_image_support() {
     let yaml = r#"
 devShell:
-  runtime: docker
-  docker:
-    os: linux
-    arch: arm64
-    workdir: /app
-    readonly: true
-    user: host
-    passEnv:
-      - GITHUB_TOKEN
-    volumes:
-      - type: volume
-        source: uv-cache
-        target: /home/lazynix/.cache/uv
-      - type: bind
-        source: ~/.gitconfig
-        target: /home/lazynix/.gitconfig
-        readonly: true
-        optional: true
+  runtime:
+    docker:
+      os: linux
+      arch: arm64
+      workdir: /app
+      readonly: true
+      user: host
+      passEnv:
+        - GITHUB_TOKEN
+      volumes:
+        - type: volume
+          source: uv-cache
+          target: /home/lazynix/.cache/uv
+        - type: bind
+          source: ~/.gitconfig
+          target: /home/lazynix/.gitconfig
+          readonly: true
+          optional: true
   package:
     stable:
       - name: bash
@@ -207,9 +210,10 @@ devShell:
 fn test_generate_rejects_shorthand_volume_string_and_conflicting_volume_target() {
     let shorthand_yaml = r#"
 devShell:
-  docker:
-    volumes:
-      - "uv-cache:/home/lazynix/.cache/uv"
+  runtime:
+    docker:
+      volumes:
+        - "uv-cache:/home/lazynix/.cache/uv"
   package:
     stable:
       - name: bash
@@ -225,12 +229,13 @@ devShell:
 
     let conflict_yaml = r#"
 devShell:
-  docker:
-    workdir: /workspace
-    volumes:
-      - type: volume
-        source: uv-cache
-        target: /workspace
+  runtime:
+    docker:
+      workdir: /workspace
+      volumes:
+        - type: volume
+          source: uv-cache
+          target: /workspace
   package:
     stable:
       - name: bash
@@ -251,12 +256,12 @@ fn test_docker_runtime_fails_fast_for_missing_required_bind_mount_and_warns_for_
  {
     let required_missing_yaml = r#"
 devShell:
-  runtime: docker
-  docker:
-    volumes:
-      - type: bind
-        source: ./missing-required-dir
-        target: /data
+  runtime:
+    docker:
+      volumes:
+        - type: bind
+          source: ./missing-required-dir
+          target: /data
   package:
     stable:
       - name: bash
@@ -275,16 +280,16 @@ devShell:
 
     let warning_yaml = r#"
 devShell:
-  runtime: docker
-  docker:
-    passEnv:
-      - LAZYNIX_DEFINITELY_UNSET_VAR
-    volumes:
-      - type: bind
-        source: /nonexistent-lazynix-host-path
-        target: /data
-        readonly: true
-        optional: true
+  runtime:
+    docker:
+      passEnv:
+        - LAZYNIX_DEFINITELY_UNSET_VAR
+      volumes:
+        - type: bind
+          source: /nonexistent-lazynix-host-path
+          target: /data
+          readonly: true
+          optional: true
   package:
     stable:
       - name: bash
