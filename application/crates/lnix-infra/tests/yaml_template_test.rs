@@ -132,6 +132,30 @@ fn yaml_template_documents_required_and_optional_dotenv_entries() {
 }
 
 #[test]
+fn templates_do_not_print_a_greeting() {
+    assert!(!YAML_TEMPLATE.contains("Welcome to LazyNix"));
+    assert!(!FLAKE_INIT_TEMPLATE.contains("Welcome to LazyNix"));
+}
+
+#[test]
+fn yaml_template_documents_shell_hook_printing_to_stderr() {
+    let (_, after_header) = YAML_TEMPLATE
+        .split_once("  # shellHook:\n")
+        .expect("template must contain commented `shellHook:` block");
+    let shell_hook_yaml = after_header
+        .lines()
+        .map_while(|line| line.strip_prefix("  #   "))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let shell_hook: Vec<String> =
+        serde_yaml::from_str(&shell_hook_yaml).expect("commented shellHook example must parse");
+
+    assert_eq!(shell_hook.len(), 1);
+    assert!(shell_hook[0].ends_with(">&2"));
+}
+
+#[test]
 fn flake_init_template_matches_rendered_yaml_template() {
     let config: DevShellDefinition =
         serde_yaml::from_str(YAML_TEMPLATE).expect("lazynix.yaml.template must parse");

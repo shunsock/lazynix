@@ -25,8 +25,6 @@
         lazynixShellHookScript = ''
             export CLAUDE_CONFIG_DIR="/home/lazynix/.claude"
 
-            echo "Welcome to LazyNix DevShell!" >&2
-
 if [ "$LAZYNIX_TEST_MODE" = "1" ]; then
 TESTS_FAILED=0
 TESTS_PASSED=0

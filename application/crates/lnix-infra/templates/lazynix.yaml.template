@@ -44,8 +44,12 @@ devShell:
     pinned: []
     #   - name: go
     #     version: "1.21.13"
-  shellHook:
-    - "echo Welcome to LazyNix DevShell!"
+
+  # Optional: Commands executed on entering the DevShell
+  # Print to stderr (>&2) so that messages stay out of `lnix run` output
+  # Remove the comment marks (#) to use this feature
+  # shellHook:
+  #   - "echo DevShell is ready! >&2"
 
   # Optional: Load shell aliases from files
   # Extracts alias definitions and loads them into the DevShell environment
