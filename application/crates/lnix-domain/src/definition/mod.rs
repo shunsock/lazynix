@@ -8,6 +8,7 @@ mod dev_shell;
 mod docker;
 mod env;
 mod package;
+mod runtime;
 mod settings;
 mod task;
 mod validate;
@@ -15,10 +16,10 @@ mod validate;
 pub use dev_shell::{DevShell, DevShellDefinition};
 pub use docker::{
     DevShellRuntime, DevShellRuntimeOverride, DockerContainerConfig, DockerVolumeMount,
-    resolve_effective_dev_shell_runtime,
 };
 pub use env::{DotenvEntry, Env, EnvVar};
 pub use package::{Package, PackageEntry, PinnedPackageEntry};
+pub use runtime::SelectedRuntime;
 pub use settings::Settings;
 pub use task::TaskDef;
 pub use validate::{

@@ -19,9 +19,30 @@ pub(crate) struct LoadedConfig {
     override_unstable_url: Option<String>,
 }
 
+/// A config that was read and validated but whose pinned entries are not
+/// resolved yet. Callers can act on it (e.g. select the runtime) before
+/// any resolver call is made.
+pub(crate) struct ValidatedConfig {
+    config: DevShellDefinition,
+    override_stable_url: Option<String>,
+    override_unstable_url: Option<String>,
+}
+
+impl ValidatedConfig {
+    pub(crate) fn config(&self) -> &DevShellDefinition {
+        &self.config
+    }
+}
+
 /// Reads, validates, and resolves the config — everything needed before
 /// rendering, but without writing `flake.nix` yet.
 pub(crate) fn load_config(deps: &Deps) -> Result<LoadedConfig, ApplicationError> {
+    resolve_pinned(deps, read_validated_config(deps)?)
+}
+
+/// First stage of [`load_config`]: reads settings and config, reports
+/// diagnostics, and checks dotenv files. Never contacts the resolver.
+pub(crate) fn read_validated_config(deps: &Deps) -> Result<ValidatedConfig, ApplicationError> {
     let settings = deps.repo.read_settings()?;
     let (override_stable_url, override_unstable_url) = match settings {
         Some(s) => (
@@ -34,7 +55,7 @@ pub(crate) fn load_config(deps: &Deps) -> Result<LoadedConfig, ApplicationError>
     };
 
     deps.reporter.report(&UseCaseEvent::ReadingConfig);
-    let mut config = deps.repo.read_config()?;
+    let config = deps.repo.read_config()?;
 
     deps.reporter.report(&UseCaseEvent::ValidatingConfig);
     for diagnostic in
@@ -45,8 +66,24 @@ pub(crate) fn load_config(deps: &Deps) -> Result<LoadedConfig, ApplicationError>
     }
     validate_env_files(deps, &config)?;
 
-    resolve_pinned_packages(deps, &mut config)?;
+    Ok(ValidatedConfig {
+        config,
+        override_stable_url,
+        override_unstable_url,
+    })
+}
 
+/// Second stage of [`load_config`]: resolves pinned packages.
+pub(crate) fn resolve_pinned(
+    deps: &Deps,
+    validated: ValidatedConfig,
+) -> Result<LoadedConfig, ApplicationError> {
+    let ValidatedConfig {
+        mut config,
+        override_stable_url,
+        override_unstable_url,
+    } = validated;
+    resolve_pinned_packages(deps, &mut config)?;
     Ok(LoadedConfig {
         config,
         override_stable_url,
@@ -80,7 +117,7 @@ fn validate_env_files(deps: &Deps, config: &DevShellDefinition) -> Result<(), Ap
 /// rewrites `lazynix.yaml`; the generated `flake.nix` and `flake.lock`
 /// are the durable record.
 // NOTE: a mid-loop resolver error leaves the caller's config partly
-// mutated; safe today because load_config aborts on that error.
+// mutated; safe today because resolve_pinned aborts on that error.
 fn resolve_pinned_packages(
     deps: &Deps,
     config: &mut DevShellDefinition,
@@ -202,6 +239,31 @@ mod tests {
             ));
         }
         config_from_yaml(&yaml)
+    }
+
+    #[test]
+    fn read_validated_config_defers_pinned_resolution_to_resolve_pinned() {
+        let m = Mocks::with_config(config_with_pinned(&[("go", "1.21.13")]))
+            .with_flake_reader(MockFlakeReader::empty());
+
+        let validated = read_validated_config(&m.deps()).unwrap();
+
+        assert!(m.resolver.resolve_calls().is_empty());
+        assert!(
+            validated.config().dev_shell.package.pinned[0]
+                .resolved_commit
+                .is_none()
+        );
+
+        let loaded = resolve_pinned(&m.deps(), validated).unwrap();
+
+        assert_eq!(m.resolver.resolve_calls().len(), 1);
+        assert_eq!(
+            loaded.config.dev_shell.package.pinned[0]
+                .resolved_commit
+                .as_deref(),
+            Some(RESOLVED_SHA)
+        );
     }
 
     fn resolutions_from(entries: &[(&str, &str, &str, &str)]) -> PinnedResolutions {
