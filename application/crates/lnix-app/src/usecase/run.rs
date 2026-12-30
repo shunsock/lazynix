@@ -43,12 +43,7 @@ pub fn run(
         (Some(loaded.config), selected_runtime)
     } else {
         d.reporter.report(&UseCaseEvent::UsingExistingFlake);
-        let definition = load_definition_without_regen(d, runtime_override)?;
-        let selected_runtime = definition.as_ref().map_or_else(
-            || SelectedRuntime::without_config(runtime_override),
-            |config| config.dev_shell.select_runtime(runtime_override),
-        );
-        (definition, selected_runtime)
+        load_existing_config_with_runtime(d, runtime_override)?
     };
 
     pipeline::maybe_update_lock(d, update_lock)?;
@@ -79,14 +74,18 @@ pub fn run(
     }
 }
 
-/// Reads `lazynix.yaml` for `--no-regen`, returning `None` when the
-/// file is absent or when an explicit `--nix` makes it irrelevant.
-fn load_definition_without_regen(
+/// Reads `lazynix.yaml` for `--no-regen` and selects the runtime.
+///
+/// Returns `None` with [`SelectedRuntime::without_config`] when the file
+/// is absent or when an explicit `--nix` makes it irrelevant (the yaml is
+/// not read in that case). Otherwise returns the config together with the
+/// runtime it selects under `runtime_override`.
+fn load_existing_config_with_runtime(
     d: &Deps,
     runtime_override: Option<DevShellRuntimeOverride>,
-) -> Result<Option<DevShellDefinition>, ApplicationError> {
+) -> Result<(Option<DevShellDefinition>, SelectedRuntime), ApplicationError> {
     if runtime_override == Some(DevShellRuntimeOverride::Nix) {
-        return Ok(None);
+        return Ok((None, SelectedRuntime::without_config(runtime_override)));
     }
     match d.repo.read_config() {
         Ok(config) => {
@@ -94,9 +93,12 @@ fn load_definition_without_regen(
                 d.reporter
                     .report(&UseCaseEvent::ConfigDiagnostic(diagnostic.to_string()));
             }
-            Ok(Some(config))
+            let selected_runtime = config.dev_shell.select_runtime(runtime_override);
+            Ok((Some(config), selected_runtime))
         }
-        Err(ConfigError::NotFound(_)) => Ok(None),
+        Err(ConfigError::NotFound(_)) => {
+            Ok((None, SelectedRuntime::without_config(runtime_override)))
+        }
         Err(other) => Err(other.into()),
     }
 }
